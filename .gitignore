@@ -1,0 +1,7 @@
+token.txt
+commands.log
+cloudflared.exe
+*.log
+ready.txt
+tunnel.log
+panel.key
