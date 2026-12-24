@@ -173,7 +173,9 @@ echo       Waiting for Cloudflare to hand over the link.
 set /a tries=0
 :waiturl
 set "URL="
-for /f "usebackq delims=" %%u in (`powershell -NoProfile -Command "if (Test-Path tunnel.log) { $m = Select-String -Path tunnel.log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { $m.Matches[0].Value } }"`) do set "URL=%%u"
+if exist url.txt del url.txt >nul 2>&1
+powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path tunnel.log) { $m = Select-String -Path tunnel.log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { Set-Content -Path url.txt -Value $m.Matches[0].Value -Encoding ascii } }"
+if exist url.txt set /p URL=<url.txt
 if defined URL goto :have_url
 set /a tries+=1
 if !tries! geq 60 (
@@ -251,12 +253,7 @@ for %%d in (
   "C:\Program Files\Python313"
 ) do (
   if not defined PY (
-    if exist "%%~d\python.exe" (
-      for /f "delims=" %%v in ('""%%~d\python.exe" -c "import sys;print(sys.version.split()[0])""') do (
-        set PY="%%~d\python.exe"
-        set "PYVER=%%v"
-      )
-    )
+    if exist "%%~d\python.exe" call :check_exe "%%~d\python.exe" ""
   )
 )
 exit /b
@@ -266,20 +263,22 @@ if defined PY exit /b
 set "EXE=%~1"
 set "ARG=%~2"
 where %EXE% >nul 2>nul || exit /b
-for /f "delims=" %%p in ('where %EXE% 2^>nul') do (
-  echo %%p | find /i "WindowsApps" >nul
-  if errorlevel 1 (
-    set "TMPVER="
-    for /f "delims=" %%v in ('%EXE% %ARG% -c "import sys;print(sys.version.split()[0] if sys.version_info>=(3,7) else '')" 2^>nul') do set "TMPVER=%%v"
-    if defined TMPVER (
-      echo !TMPVER! | findstr /b "3." >nul
-      if not errorlevel 1 (
-        set "PY=%EXE% %ARG%"
-        set "PYVER=!TMPVER!"
-      )
-    )
-  )
-)
+for /f "delims=" %%p in ('where %EXE% 2^>nul') do call :check_exe "%%p" "%ARG%"
+exit /b
+
+:check_exe
+if defined PY exit /b
+set "CAND=%~1"
+set "CARG=%~2"
+echo "%CAND%" | find /i "WindowsApps" >nul
+if not errorlevel 1 exit /b
+set "CVER="
+for /f "tokens=2" %%v in ('"%CAND%" %CARG% -V 2^>nul') do set "CVER=%%v"
+if not defined CVER exit /b
+echo %CVER% | findstr /b "3." >nul
+if errorlevel 1 exit /b
+set "PY="%CAND%" %CARG%"
+set "PYVER=%CVER%"
 exit /b
 
 :install_python
