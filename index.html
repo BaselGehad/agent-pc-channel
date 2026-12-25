@@ -106,6 +106,27 @@
   .opt span{font-size:13.5px;color:#64748b;line-height:1.8;display:block}
   .kv{display:flex;justify-content:space-between;font-size:13.5px;color:#475569;border-top:1px dashed #e3e8ef;padding:7px 2px}
   .kv b{font-family:ui-monospace,Consolas,monospace;font-weight:600;color:#0b1220;direction:ltr}
+  .pf{background:#fff;border:1px solid #e3e8ef;border-radius:14px;padding:14px 16px;margin:14px 0 4px;box-shadow:0 6px 16px rgba(15,23,42,.04)}
+  .pfhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+  .pfhead b{font-size:15px}
+  .pfhead button{background:#fff;border:1px solid #dbe3ee;color:#334155;border-radius:9px;padding:7px 12px;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
+  .pfhead button:hover{background:#f8fafc}
+  .pfrow{display:flex;align-items:center;gap:9px;font-size:14px;padding:5px 0}
+  .pfrow .mark{font-weight:700;width:16px;text-align:center}
+  .pf-ok{color:#15803d}.pf-no{color:#b91c1c}
+  .pfrow .nm{font-family:ui-monospace,Consolas,monospace;direction:ltr;font-size:13.5px;color:#0b1220}
+  .pfrow .sub{color:#94a3b8;font-size:12.5px}
+  .nacc{margin-top:11px;border-top:1px dashed #e3e8ef;padding-top:11px}
+  .nacc b{display:block;font-size:13.5px;margin-bottom:6px;color:#0b1220}
+  .nacc div{font-size:13px;color:#475569;line-height:1.95}
+  .nacc a{color:#2563eb}
+  .nacc .muted{color:#64748b;margin-top:6px}
+  .pflink{font-size:13px;color:#64748b;margin:0 0 8px 25px;line-height:1.8}
+  .pflink a{color:#2563eb;word-break:break-all}
+  .agent.off{opacity:.7;cursor:not-allowed}
+  .agent.off .go{background:#cbd5e1;color:#fff}
+  .agent .why{display:none;font-size:12.5px;color:#b91c1c;margin-top:9px;line-height:1.75}
+  .agent.off .why{display:block}
   .tokenrow{display:flex;gap:8px;align-items:center}
   .tokenrow input{flex:1;min-width:0;border:1px solid #dbe3ee;border-radius:10px;padding:11px 13px;font-family:ui-monospace,Consolas,monospace;
     font-size:14px;direction:ltr;text-align:left;outline:none;background:#f8fafc}
@@ -194,6 +215,7 @@
         <span class="nm">Instinct</span>
         <span class="tn">كلاودفلير</span>
         <span class="go">افتح الشانل</span>
+        <span class="why"></span>
       </button>
       <button class="agent" data-agent="muse">
         <span class="live">شانل شغّال</span>
@@ -201,7 +223,12 @@
         <span class="nm">Muse</span>
         <span class="tn">ngrok</span>
         <span class="go">افتح الشانل</span>
+        <span class="why"></span>
       </button>
+    </div>
+    <div class="pf" id="pfHome">
+      <div class="pfhead"><b>المتطلبات</b><button class="recheck">افحص تاني</button></div>
+      <div class="pfbody"></div>
     </div>
     <div class="hint">مفيش شانل شغّال لحد ما تختار. الاختيار بيفتح النفق لوحده، والتوكن واللينك بيتغيّروا مع كل شانل جديد.</div>
   </section>
@@ -210,6 +237,10 @@
     <button class="back" id="backHome">→ الرئيسية</button>
     <div class="top2"><img id="chLogo" alt=""><h2 id="chName">—</h2><span class="pill" id="chPill"><i></i><span id="chPillText">شانل شغّال</span></span></div>
     <div class="sub" id="chSub">—</div>
+    <div class="pf" id="pfChannel">
+      <div class="pfhead"><b>المتطلبات</b><button class="recheck">افحص تاني</button></div>
+      <div class="pfbody"></div>
+    </div>
 
     <div class="box" id="ngrokBox" style="display:none">
       <div class="lbl">توكن ngrok — مرة واحدة بس</div>
@@ -217,7 +248,13 @@
         <input id="ngrokToken" type="password" placeholder="ngrok authtoken" autocomplete="off" spellcheck="false">
         <button class="btn" id="saveNgrok" style="background:#2563eb;color:#fff;border:0;border-radius:10px;padding:11px 16px;font-weight:600;font-family:inherit;cursor:pointer">احفظ وافتح</button>
       </div>
-      <div class="small">هتلاقيه في <a href="https://dashboard.ngrok.com/get-started/your-authtoken" target="_blank" rel="noopener">dashboard.ngrok.com</a>. بيتحفظ على الجهاز مرة واحدة، ومش هيتسأل تاني.</div>
+      <div class="small">بيتحفظ على الجهاز مرة واحدة، ومش هيتسأل تاني.</div>
+      <div class="nacc">
+        <b>معندكش حساب؟</b>
+        <div>1) اعمل حساب مجاني من <a href="https://dashboard.ngrok.com/signup" target="_blank" rel="noopener">dashboard.ngrok.com/signup</a>.</div>
+        <div>2) من صفحة <a href="https://dashboard.ngrok.com/get-started/your-authtoken" target="_blank" rel="noopener">Your Authtoken</a> انسخ التوكن، الزقه فوق، ودوس احفظ وافتح.</div>
+        <div class="muted">تاب Instinct (كلاودفلير) مش محتاج حساب خالص — جاهز على طول.</div>
+      </div>
     </div>
 
     <div class="box">
@@ -2631,7 +2668,43 @@ function show(v){
   render();
 }
 
+function renderPreflight(){
+  const pf = S.preflight || {};
+  const items = [
+    {key:'python', nm:'python', sub:'مطلوب لتشغيل البريدج'},
+    {key:'cloudflare', nm:'cloudflared.exe', sub:'نفق Instinct'},
+    {key:'ngrok', nm:'ngrok.exe', sub:'نفق Muse'}
+  ];
+  ['pfHome','pfChannel'].forEach(id=>{
+    const box = $(id);
+    if(!box) return;
+    const body = box.querySelector('.pfbody');
+    body.innerHTML = items.map(it=>{
+      const st = pf[it.key] || {ok:false};
+      const ok = !!st.ok;
+      const extra = it.key === 'python' && ok && st.version ? ('v' + st.version) : it.sub;
+      let html = '<div class="pfrow"><span class="mark ' + (ok ? 'pf-ok' : 'pf-no') + '">' + (ok ? '✓' : '✗') + '</span>'
+               + '<span class="nm">' + it.nm + '</span><span class="sub">' + (extra || '') + '</span></div>';
+      if(!ok && st.url){
+        html += '<div class="pflink">نزّله من <a href="' + st.url + '" target="_blank" rel="noopener">' + st.url + '</a> وبعدين دوس "افحص تاني".</div>';
+      }
+      return html;
+    }).join('');
+  });
+
+  document.querySelectorAll('.agent').forEach(card=>{
+    const k = card.dataset.agent;
+    const tool = k === 'instinct' ? 'cloudflare' : 'ngrok';
+    const ok = !!(pf[tool] && pf[tool].ok);
+    card.classList.toggle('off', !ok);
+    const why = card.querySelector('.why');
+    if(why) why.textContent = ok ? '' : ('محتاج ' + (tool === 'cloudflare' ? 'cloudflared.exe' : 'ngrok.exe') + ' على الجهاز. حمّله من اللينك اللي فوق، وبعدها الشانل بيفتح عادي.');
+  });
+}
+
 function render(){
+  renderPreflight();
+
   // home cards
   document.querySelectorAll('.agent').forEach(card=>{
     const k = card.dataset.agent;
@@ -2686,6 +2759,7 @@ async function refresh(){
 document.querySelectorAll('.agent').forEach(card=>{
   card.addEventListener('click', async ()=>{
     if(!key) return;
+    if(card.classList.contains('off')){ flash('المتطلب الناقص لازم يتحمّل الأول'); return; }
     const k = card.dataset.agent;
     if(S.active === k){ show('channel'); return; }
     try{
@@ -2704,6 +2778,10 @@ document.querySelectorAll('[data-copy]').forEach(b=>{
     await copy(v);
     flash('اتنسخ');
   });
+});
+
+document.querySelectorAll('.recheck').forEach(b=>{
+  b.addEventListener('click', ()=>{ flash('بفحص تاني…'); refresh(); });
 });
 
 $('backHome').addEventListener('click', ()=> show('home'));

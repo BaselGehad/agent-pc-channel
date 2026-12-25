@@ -25,6 +25,8 @@ import json
 import os
 import re
 import secrets
+import shutil
+import sys
 import time
 import subprocess
 import urllib.request
@@ -263,6 +265,36 @@ def tunnel_state():
     }
 
 
+def _tool_present(names):
+    for name in names:
+        if os.path.exists(os.path.join(BASE, name)):
+            return True
+        if shutil.which(name):
+            return True
+    return False
+
+
+def preflight():
+    """What the page needs before a tunnel can open. Nothing is installed here."""
+    cf = ['cloudflared.exe'] if os.name == 'nt' else ['cloudflared']
+    ng = ['ngrok.exe'] if os.name == 'nt' else ['ngrok']
+    return {
+        'python': {
+            'ok': True,
+            'version': '%d.%d.%d' % sys.version_info[:3],
+            'url': 'https://www.python.org/downloads/windows/',
+        },
+        'cloudflare': {
+            'ok': _tool_present(cf),
+            'url': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
+        },
+        'ngrok': {
+            'ok': _tool_present(ng),
+            'url': 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip',
+        },
+    }
+
+
 def ngrok_config_path():
     if os.name == 'nt':
         base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
@@ -349,6 +381,7 @@ def channel_state():
         'token': token,
         'agents': agents,
         'ngrok_needs_token': not ngrok_has_token(),
+        'preflight': preflight(),
         'presets': PRESETS,
         'host': os.environ.get('COMPUTERNAME', ''),
         'log': recent_log(),
@@ -361,6 +394,10 @@ def open_channel(agent, fresh_token=False):
     if agent not in AGENTS:
         return False
     which = AGENTS[agent]['tunnel']
+    check = preflight().get(which) or {}
+    if not check.get('ok'):
+        log('CHANNEL BLOCKED ' + agent + ': ' + which + ' is missing')
+        return False
     other = AGENTS[agent]['tunnel']
     for key, cfg in AGENTS.items():
         if cfg['tunnel'] != other:

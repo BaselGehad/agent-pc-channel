@@ -15,6 +15,8 @@ Nothing here is tied to one agent. The page shows the link and the token, and an
    - **ngrok**, the second tunnel program. Optional. ngrok needs a free account: create one at <https://dashboard.ngrok.com>, copy your authtoken, and run `ngrok config add-authtoken YOUR_TOKEN` once in this folder. That token stays on the machine; it is not part of what the page sets up.
 3. It starts the bridge and opens the page on `127.0.0.1:8787` by itself.
 
+The page also checks the three things it needs and shows each one as found or missing: **Python**, **cloudflared.exe**, **ngrok.exe**. A missing one comes with its official download link, and the button for that agent stays closed until it is there. Press **check again** after installing, no restart needed. The page never downloads or installs anything by itself.
+
 ## The page
 
 **Pick an agent.** The home screen has one card per agent, with the tunnel it uses:
@@ -89,6 +91,8 @@ Every command the agent sends is printed in the bridge window, in the page, and 
      `ngrok config add-authtoken YOUR_TOKEN`
      التوكن ده بيفضل على الجهاز، ومش جزء من اللي الصفحة بتظبطه.
 3. بيشغّل البريدج ويفتح الصفحة على `127.0.0.1:8787` لوحده.
+
+والصفحة كمان بتفحص التلاتة اللي محتاجاهم وبتقولك كل واحد موجود ولا ناقص: **بايثون**، **cloudflared.exe**، **ngrok.exe**. والناقص جنبه لينك التحميل الرسمي، وزرار الإيجنت بيفضل مقفول لحد ما يتحمّل. دوس **افحص تاني** بعد ما تسطّب، من غير ما تعيد تشغيل حاجة. والصفحة عمرها ما بتنزّل أو بتثبّت أي حاجة لوحدها.
 
 ## الصفحة
 
