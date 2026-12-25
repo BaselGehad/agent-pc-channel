@@ -15,18 +15,20 @@ Nothing here is tied to one agent. The page shows the link and the token, and an
    - **ngrok**, the second tunnel program. Optional. ngrok needs a free account: create one at <https://dashboard.ngrok.com>, copy your authtoken, and run `ngrok config add-authtoken YOUR_TOKEN` once in this folder. That token stays on the machine; it is not part of what the page sets up.
 3. It starts the bridge and opens the page on `127.0.0.1:8787` by itself.
 
-The page also checks the three things it needs and shows each one as found or missing: **Python**, **cloudflared.exe**, **ngrok.exe**. A missing one comes with its official download link, and the button for that agent stays closed until it is there. Press **check again** after installing, no restart needed. The page never downloads or installs anything by itself.
+The page also checks what it needs and shows each one as found or missing, in this order: **Python**, **ngrok.exe**, **cloudflared.exe** (optional, the stand-in when ngrok does not work). A missing one comes with its official download link, and the button for that agent stays closed until it is there. Press **check again** after installing, no restart needed. The page never downloads or installs anything by itself.
+
+`ngrok.exe` and `cloudflared.exe` are looked for everywhere they usually land: PATH, this folder, your user folder, `Downloads`, `Desktop`, `Program Files`, then a wider search of the drive with a time limit. That search runs in the background, so the page never waits; it shows "looking…" while it runs, and whatever path it finds is the one used to start the tunnel.
 
 ## The page
 
 **Pick an agent.** The home screen has one card per agent, with the tunnel it uses:
 
-| Card | Default tunnel | Link you get |
+| Card | Tunnels, in order | Link you get |
 | --- | --- | --- |
-| **Instinct** | Cloudflare quick tunnel (`cloudflared`) | `https://something.trycloudflare.com` |
-| **Muse** | ngrok (`ngrok http`) | `https://something.ngrok-free.app` |
+| **Instinct** | ngrok first, then Cloudflare (`cloudflared`) | `https://something.ngrok-free.app` or `https://something.trycloudflare.com` |
+| **Muse** | ngrok only | `https://something.ngrok-free.app` |
 
-The tunnel is not fixed to one agent: **ngrok works for both**, so it is a full stand-in for cloudflared. If you pick Instinct and `cloudflared.exe` is not on the machine, the page opens the channel on ngrok and says so. An agent's button only stays closed when neither tunnel program is there. On the channel screen you can switch the tunnel by hand (Cloudflare or ngrok); the choice lasts for that channel and nothing is saved, so every run starts from the default again.
+**ngrok is the default for both agents.** Instinct tries ngrok first and, if ngrok is missing or refuses to start, opens on Cloudflare and says so on the page. Muse uses ngrok only. An agent's button only stays closed when neither tunnel program is on the machine. On the channel screen you can switch the tunnel by hand; the choice lasts for that channel and nothing is saved, so every run starts with ngrok again.
 
 **The channel.** Picking an agent opens its tunnel and shows the link, the token, and the exact request to send. The back arrow returns to the home screen at any time.
 
@@ -94,18 +96,20 @@ Every command the agent sends is printed in the bridge window, in the page, and 
      التوكن ده بيفضل على الجهاز، ومش جزء من اللي الصفحة بتظبطه.
 3. بيشغّل البريدج ويفتح الصفحة على `127.0.0.1:8787` لوحده.
 
-والصفحة كمان بتفحص التلاتة اللي محتاجاهم وبتقولك كل واحد موجود ولا ناقص: **بايثون**، **cloudflared.exe**، **ngrok.exe**. والناقص جنبه لينك التحميل الرسمي، وزرار الإيجنت بيفضل مقفول لحد ما يتحمّل. دوس **افحص تاني** بعد ما تسطّب، من غير ما تعيد تشغيل حاجة. والصفحة عمرها ما بتنزّل أو بتثبّت أي حاجة لوحدها.
+والصفحة كمان بتفحص اللي محتاجاه وبتقولك كل واحد موجود ولا ناقص، بالترتيب ده: **بايثون**، **ngrok.exe**، و**cloudflared.exe** (اختياري، بديل لو ngrok مشتغلش). والناقص جنبه لينك التحميل الرسمي، وزرار الإيجنت بيفضل مقفول لحد ما يتحمّل. دوس **افحص تاني** بعد ما تسطّب، من غير ما تعيد تشغيل حاجة. والصفحة عمرها ما بتنزّل أو بتثبّت أي حاجة لوحدها.
+
+والبحث عن `ngrok.exe` و`cloudflared.exe` بيدوّر في كل مكان بيتحطوا فيه عادة: الـPATH، والفولدر بتاع المشروع، وفولدر اليوزر، و`Downloads`، و`Desktop`، و`Program Files`، وبعدها بحث أوسع في القرص بحد زمني. البحث بيشتغل في الخلفية فالصفحة عمرها ما بتستناه؛ بتعرض "بيدوّر…" لحد ما يخلص، وأي مسار يلاقيه هو اللي بيتشغّل بيه النفق.
 
 ## الصفحة
 
 **اختار الإيجنت.** الصفحة الرئيسية فيها كارت لكل إيجنت مع النفق بتاعه:
 
-| الكارت | النفق الافتراضي | اللينك |
+| الكارت | النفقات بالترتيب | اللينك |
 | --- | --- | --- |
-| **Instinct** | كلاودفلير (`cloudflared`) | `https://something.trycloudflare.com` |
-| **Muse** | ngrok (`ngrok http`) | `https://something.ngrok-free.app` |
+| **Instinct** | ngrok الأول، وبعده كلاودفلير | `https://something.ngrok-free.app` أو `https://something.trycloudflare.com` |
+| **Muse** | ngrok بس | `https://something.ngrok-free.app` |
 
-والنفق مش مربوط بإيجنت واحد: **ngrok شغّال للاتنين**، يعني بديل كامل لكلاودفلير. لو اخترت Instinct و`cloudflared.exe` مش موجود على الجهاز، الصفحة بتفتح الشانل على ngrok وبتقول كده. وزرار الإيجنت بيفضل مقفول بس لما مفيش أي أداة نفق متاحة خالص. وفي شاشة الشانل تقدر تغيّر النفق بإيدك (كلاودفلير أو ngrok)؛ الاختيار بيفضل للشانل ده بس ومفيش حفظ، فكل تشغيل بيبدأ من الافتراضي.
+**ngrok هو الافتراضي للاتنين.** إنستنكت بيجرب ngrok الأول، ولو ngrok مش موجود أو مشتغلش بيفتح على كلاودفلير وبيقول كده في الصفحة. وميوز بيستخدم ngrok بس. وزرار الإيجنت بيفضل مقفول بس لما مفيش أي أداة نفق على الجهاز خالص. وفي شاشة الشانل تقدر تغيّر النفق بإيدك؛ الاختيار بيفضل للشانل ده بس ومفيش حفظ، فكل تشغيل بيبدأ بـngrok من جديد.
 
 **الشانل.** أول ما تختار إيجنت، نفقـه بيفتح، والصفحة بتعرض اللينك والتوكن والطلب اللي بيتبعت بالظبط. وسهم الرجوع فوق بيرجّعك للصفحة الرئيسية في أي وقت.
 

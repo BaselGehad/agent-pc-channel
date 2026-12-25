@@ -29,6 +29,7 @@ import shutil
 import sys
 import time
 import subprocess
+import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
@@ -52,12 +53,14 @@ NGROK_URL_RE = re.compile(r'https://[a-z0-9][a-z0-9.-]*\.ngrok(?:-free)?\.(?:app
 TUNNELS = ('cloudflare', 'ngrok')
 
 # One channel per agent. The tunnel is fixed per agent; the token is new every time.
+# Tunnels per agent, in the order they are tried. ngrok is the default for both;
+# Instinct falls back to cloudflared when ngrok is missing or refuses to start.
 AGENTS = {
-    'instinct': {'name': 'Instinct', 'tunnel': 'cloudflare'},
-    'muse': {'name': 'Muse', 'tunnel': 'ngrok'},
+    'instinct': {'name': 'Instinct', 'tunnels': ['ngrok', 'cloudflare']},
+    'muse': {'name': 'Muse', 'tunnels': ['ngrok']},
 }
 PRESETS = {
-    'instinct': {'tunnel': 'cloudflare', 'port': PORT, 'new_token': True, 'autostart': True},
+    'instinct': {'tunnel': 'ngrok', 'port': PORT, 'new_token': True, 'autostart': True},
     'muse': {'tunnel': 'ngrok', 'port': PORT, 'new_token': True, 'autostart': True},
 }
 ACTIVE = None          # the agent whose channel is open, or None
@@ -267,33 +270,130 @@ def tunnel_state():
     }
 
 
-def _tool_present(names):
+FOUND = {'ngrok': '', 'cloudflare': ''}     # resolved paths, once found
+SCAN = {'running': False, 'started': 0.0, 'finished': 0.0}
+SCAN_SKIP = {'windows', 'winsxs', '$recycle.bin', 'system volume information',
+             'appdata', 'node_modules', '.git', 'programdata', 'recovery'}
+
+
+def tool_names(which):
+    if which == 'ngrok':
+        return ['ngrok.exe', 'ngrok'] if os.name == 'nt' else ['ngrok']
+    return ['cloudflared.exe', 'cloudflared'] if os.name == 'nt' else ['cloudflared']
+
+
+def _search_dirs():
+    """Folders worth looking in before scanning a whole drive."""
+    home = os.path.expanduser('~')
+    dirs = [BASE, home, os.path.join(home, 'ngrok')]
+    for env in ('USERPROFILE', 'LOCALAPPDATA', 'APPDATA', 'ProgramFiles',
+                'ProgramFiles(x86)', 'ProgramData'):
+        value = os.environ.get(env)
+        if value:
+            dirs.append(value)
+    for sub in ('Downloads', 'Desktop', 'Documents', 'Programs'):
+        dirs.append(os.path.join(home, sub))
+    out = []
+    for d in dirs:
+        if d and os.path.isdir(d) and d not in out:
+            out.append(d)
+    return out
+
+
+def _quick_find(which):
+    """PATH, this folder, and the usual download spots. Cheap enough per request."""
+    if FOUND.get(which) and os.path.isfile(FOUND[which]):
+        return FOUND[which]
+    names = tool_names(which)
     for name in names:
-        if os.path.exists(os.path.join(BASE, name)):
-            return True
-        if shutil.which(name):
-            return True
-    return False
+        path = shutil.which(name)
+        if path:
+            FOUND[which] = path
+            return path
+    for folder in _search_dirs():
+        for name in names:
+            path = os.path.join(folder, name)
+            if os.path.isfile(path):
+                FOUND[which] = path
+                return path
+    return ''
+
+
+def _deep_scan(which, budget):
+    """Look one level inside the usual folders, then walk the drive until the budget runs out."""
+    names = tool_names(which)
+    for folder in _search_dirs():
+        try:
+            for sub in os.listdir(folder)[:600]:
+                sub_path = os.path.join(folder, sub)
+                if os.path.isdir(sub_path):
+                    for name in names:
+                        path = os.path.join(sub_path, name)
+                        if os.path.isfile(path):
+                            return path
+        except Exception:
+            pass
+    deadline = time.time() + budget
+    roots = [os.environ.get('SystemDrive', 'C:') + os.sep] if os.name == 'nt' else ['/']
+    for root in roots:
+        try:
+            for dirpath, dirnames, filenames in os.walk(root):
+                if time.time() > deadline:
+                    return ''
+                dirnames[:] = [d for d in dirnames if d.lower() not in SCAN_SKIP]
+                for name in names:
+                    if name in filenames:
+                        return os.path.join(dirpath, name)
+        except Exception:
+            pass
+    return ''
+
+
+def start_scan(budget=25):
+    """Search for the tunnel programs in the background, so the page never waits."""
+    if SCAN['running']:
+        return False
+    SCAN['running'] = True
+    SCAN['started'] = time.time()
+
+    def run():
+        try:
+            for which in ('ngrok', 'cloudflare'):
+                if not _quick_find(which):
+                    path = _deep_scan(which, budget)
+                    if path:
+                        FOUND[which] = path
+                        log('FOUND ' + which + ' at ' + path)
+        finally:
+            SCAN['running'] = False
+            SCAN['finished'] = time.time()
+            log('SCAN DONE')
+    threading.Thread(target=run, daemon=True).start()
+    return True
 
 
 def preflight():
-    """What the page needs before a tunnel can open. Nothing is installed here."""
-    cf = ['cloudflared.exe'] if os.name == 'nt' else ['cloudflared']
-    ng = ['ngrok.exe'] if os.name == 'nt' else ['ngrok']
+    """What the page needs. ngrok first, cloudflared as the optional stand-in."""
+    ngrok_path = _quick_find('ngrok')
+    cf_path = _quick_find('cloudflare')
     return {
         'python': {
             'ok': True,
             'version': '%d.%d.%d' % sys.version_info[:3],
             'url': 'https://www.python.org/downloads/windows/',
         },
-        'cloudflare': {
-            'ok': _tool_present(cf),
-            'url': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
-        },
         'ngrok': {
-            'ok': _tool_present(ng),
+            'ok': bool(ngrok_path),
+            'path': ngrok_path,
             'url': 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip',
         },
+        'cloudflare': {
+            'ok': bool(cf_path),
+            'path': cf_path,
+            'optional': True,
+            'url': 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe',
+        },
+        'scan': {'running': SCAN['running'], 'finished': SCAN['finished']},
     }
 
 
@@ -314,10 +414,7 @@ def save_ngrok_token(token):
     token = (token or '').strip()
     if not token or len(token) < 20 or any(c.isspace() for c in token):
         return False
-    exe = 'ngrok.exe' if os.name == 'nt' else 'ngrok'
-    path = os.path.join(BASE, exe)
-    if not os.path.exists(path):
-        path = exe
+    path = _quick_find('ngrok') or tool_names('ngrok')[0]
     flags = 0x08000000 if os.name == 'nt' else 0
     try:
         proc = subprocess.run([path, 'config', 'add-authtoken', token], cwd=BASE,
@@ -332,13 +429,8 @@ def save_ngrok_token(token):
 
 def start_tunnel(which):
     """Start one tunnel program, hidden, logging to its own file."""
-    if which == 'cloudflare':
-        exe = 'cloudflared.exe' if os.name == 'nt' else 'cloudflared'
-    else:
-        exe = 'ngrok.exe' if os.name == 'nt' else 'ngrok'
-    path = os.path.join(BASE, exe)
-    if not os.path.exists(path):
-        path = exe          # fall back to PATH
+    exe = tool_names(which)[0]
+    path = _quick_find(which) or exe
     logfile = CF_LOG if which == 'cloudflare' else NGROK_LOG
     try:
         if os.path.exists(logfile):
@@ -368,10 +460,12 @@ def channel_state():
     tunnels = tunnel_state()
     agents = {}
     for key, cfg in AGENTS.items():
-        st = tunnels.get(cfg['tunnel']) or {'link': '', 'running': False}
+        first = cfg['tunnels'][0]
+        st = tunnels.get(first) or {'link': '', 'running': False}
         agents[key] = {
             'name': cfg['name'],
-            'tunnel': cfg['tunnel'],
+            'tunnel': first,
+            'tunnels': cfg['tunnels'],
             'link': st['link'],
             'running': bool(st['running']),
         }
@@ -395,10 +489,11 @@ def channel_state():
 
 
 def open_channel(agent, fresh_token=False, tunnel=None):
-    """Open the channel for one agent. Any other tunnel is closed first.
+    """Open the channel for one agent, on the first tunnel that works.
 
-    The agent has a default tunnel. If that tool is missing the other one is
-    used and the page says so. Nothing is remembered between runs.
+    ngrok is the default for both agents. Instinct falls back to cloudflared
+    when ngrok is missing; Muse has ngrok only. Nothing is remembered between
+    runs, so every run starts from the same order again.
     """
     global ACTIVE, ACTIVE_TUNNEL, CHANNEL_NOTE
     if agent not in AGENTS:
@@ -408,17 +503,22 @@ def open_channel(agent, fresh_token=False, tunnel=None):
     if not any(available.values()):
         log('CHANNEL BLOCKED ' + agent + ': no tunnel program is available')
         return False
-    which = tunnel if tunnel in TUNNELS else AGENTS[agent]['tunnel']
+    order = AGENTS[agent]['tunnels']
+    wanted = tunnel if tunnel in order else order[0]
+    candidates = [wanted] + [t for t in order if t != wanted]
+    which = None
+    for name in candidates:
+        if available.get(name):
+            which = name
+            break
+    if not which:
+        log('CHANNEL BLOCKED ' + agent + ': ' + wanted + ' is missing')
+        return False
     note = ''
-    if not available.get(which):
-        other = 'ngrok' if which == 'cloudflare' else 'cloudflare'
-        if not available.get(other):
-            log('CHANNEL BLOCKED ' + agent + ': ' + which + ' is missing')
-            return False
-        note = ('cloudflared.exe مش موجود على الجهاز، ففتحنا الشانل على ngrok.'
-                if other == 'ngrok' else
-                'ngrok.exe مش موجود على الجهاز، ففتحنا الشانل على كلاودفلير.')
-        which = other
+    if which != wanted:
+        note = ('ngrok.exe مش موجود على الجهاز، ففتحنا الشانل على كلاودفلير.'
+                if which == 'cloudflare' else
+                'cloudflared.exe مش موجود على الجهاز، ففتحنا الشانل على ngrok.')
     for name in TUNNELS:
         if name != which:
             _kill(name)
@@ -443,10 +543,10 @@ def open_channel(agent, fresh_token=False, tunnel=None):
 def close_channel(agent=None):
     global ACTIVE, ACTIVE_TUNNEL, CHANNEL_NOTE
     if agent in AGENTS:
-        _kill(AGENTS[agent]['tunnel'])
+        _kill(AGENTS[agent]['tunnels'][0])
     else:
-        for cfg in AGENTS.values():
-            _kill(cfg['tunnel'])
+        for name in TUNNELS:
+            _kill(name)
     if agent is None or agent == ACTIVE:
         ACTIVE = None
         ACTIVE_TUNNEL = None
@@ -584,6 +684,12 @@ class Handler(BaseHTTPRequestHandler):
             ok = open_channel(agent, fresh_token=(q.get('fresh', [''])[0] == '1'), tunnel=tunnel)
             return self._send(200 if ok else 400, channel_state() if ok else {'error': 'bad agent'})
 
+        if path == '/scan':
+            if self._query().get('k', [''])[0] != PANEL_KEY:
+                return self._send(401, {'error': 'bad panel key'})
+            start_scan()
+            return self._send(200, channel_state())
+
         if path == '/ngrok-token':
             if self._query().get('k', [''])[0] != PANEL_KEY:
                 return self._send(401, {'error': 'bad panel key'})
@@ -659,6 +765,7 @@ def main():
     print('Every command will be printed here and saved to commands.log')
     print('Press Ctrl+C or close this window to stop.')
     print('')
+    start_scan()
     ThreadingHTTPServer((HOST, PORT), Handler).serve_forever()
 
 
