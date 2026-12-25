@@ -1,20 +1,24 @@
 @echo off
 setlocal EnableDelayedExpansion
-title Instinct PC Bridge
+title Agent PC Channel
 cd /d "%~dp0"
 
 set "PY="
 set "PYVER="
-set "PYINST=%TEMP%\instinct-python-setup.exe"
+set "PYINST=%TEMP%\agent-pc-channel-python-setup.exe"
+set "HAVENG=0"
 
 cls
 echo ==========================================================
-echo    Instinct PC Bridge
+echo    Agent PC Channel
 echo ==========================================================
 echo.
-echo This window checks what the bridge needs, one step at a time,
+echo This window checks what the channel needs, one step at a time,
 echo and tells you what it is doing. Nothing is installed or
 echo downloaded without asking you first.
+echo.
+echo When it is done, the page opens on its own. Pick the agent
+echo there and the page opens its tunnel by itself.
 echo.
 
 rem ==========================================================
@@ -71,10 +75,10 @@ exit /b 1
 :have_python
 
 rem ==========================================================
-rem  2 of 5 - cloudflared (the tunnel)
+rem  2 of 5 - cloudflared (the first tunnel)
 rem ==========================================================
 echo.
-echo [2/5] Checking the tunnel program (cloudflared)...
+echo [2/5] Checking the first tunnel program (cloudflared)...
 if exist cloudflared.exe (
   echo       Found cloudflared.exe, nothing to download.
   goto :have_cf
@@ -97,14 +101,13 @@ goto :have_cf
 echo.
 echo       Fine, nothing was downloaded.
 echo.
-echo       The bridge needs cloudflared to give you the public link.
-echo       You can download it yourself and put it in this folder
-echo       with the name cloudflared.exe:
+echo       Without cloudflared the Instinct tab cannot open a tunnel.
+echo       You can download it yourself and put it in this folder with
+echo       the name cloudflared.exe:
 echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
 echo       Then run start.bat again.
 echo.
-pause
-exit /b 1
+goto :have_cf_skip
 
 :cf_fail
 echo.
@@ -116,16 +119,77 @@ echo       the name cloudflared.exe:
 echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
 echo       Then run start.bat again.
 echo.
-pause
-exit /b 1
+goto :have_cf_skip
 
 :have_cf
+set "HAVECF=1"
+goto :ask_ngrok
+
+:have_cf_skip
+set "HAVECF=0"
 
 rem ==========================================================
-rem  3 of 5 - bridge
+rem  3 of 5 - ngrok (the second tunnel, optional)
+rem ==========================================================
+:ask_ngrok
+echo.
+echo [3/5] Checking the second tunnel program (ngrok)...
+if not exist ngrok.exe goto :ask_ngrok_dl
+echo       Found ngrok.exe.
+goto :check_ngtoken
+
+:ask_ngrok_dl
+echo       ngrok.exe is not here yet. It is about 12 MB, it is
+echo       downloaded once, and it stays in this folder after that.
+echo       ngrok needs a free ngrok account and its authtoken before
+echo       it can open a tunnel.
+echo.
+choice /c YN /n /m "      Download ngrok now?  [Y]es / [N]o: "
+if errorlevel 2 goto :no_ngrok
+
+echo.
+echo       Downloading ngrok, one time, please wait...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip' -OutFile 'ngrok.zip' -UseBasicParsing; Expand-Archive -Path 'ngrok.zip' -DestinationPath '.' -Force; Remove-Item 'ngrok.zip' -Force; exit 0 } catch { exit 1 }"
+if not exist ngrok.exe goto :ng_fail
+echo       Downloaded.
+goto :check_ngtoken
+
+:ng_fail
+echo.
+echo       The ngrok download did not finish, so the Muse tab will not
+echo       have a tunnel. The Instinct tab still works.
+echo.
+goto :no_ngrok
+
+:check_ngtoken
+set "NGCFG=%LOCALAPPDATA%\ngrok\ngrok.yml"
+if exist "!NGCFG!" (
+  set "HAVENG=1"
+  echo       ngrok is set up.
+  goto :have_ng
+)
+echo.
+echo       ngrok is here, but it has no account token yet. Create a
+echo       free account at https://dashboard.ngrok.com and copy your
+echo       authtoken, then run this once in this folder:
+echo.
+echo           ngrok config add-authtoken YOUR_TOKEN
+echo.
+echo       Until then the Muse tab has no tunnel, and the Instinct
+echo       tab still works.
+echo.
+goto :no_ngrok
+
+:no_ngrok
+echo       ngrok tunnel: not available.
+
+:have_ng
+
+rem ==========================================================
+rem  4 of 5 - bridge
 rem ==========================================================
 echo.
-echo [3/5] Starting the bridge...
+echo [4/5] Starting the bridge...
 netstat -ano | findstr /r /c:":8787 .*LISTENING" >nul 2>nul
 if not errorlevel 1 (
   echo       Port 8787 is already busy, so an older copy of the bridge
@@ -136,17 +200,16 @@ if not errorlevel 1 (
   exit /b 1
 )
 
-del token.txt >nul 2>&1
-start "Instinct Bridge" cmd /c "!PY! agent_bridge.py & echo. & echo The bridge window stopped. & pause"
+start "Agent Bridge" cmd /c "!PY! agent_bridge.py & echo. & echo The bridge window stopped. & pause"
 
 echo       Waiting for the bridge to answer.
 set /a tries=0
 :waittoken
-if exist token.txt goto :have_token
+if exist panel.key goto :have_key
 set /a tries+=1
 if !tries! geq 25 (
   echo.
-  echo       The bridge did not start. Look at the "Instinct Bridge"
+  echo       The bridge did not start. Look at the "Agent Bridge"
   echo       window: it shows the error in plain words.
   echo.
   pause
@@ -156,73 +219,31 @@ if !tries! geq 25 (
 timeout /t 1 >nul
 goto waittoken
 
-:have_token
-set /p TOKEN=<token.txt
+:have_key
+set "PKEY="
+set /p PKEY=<panel.key
 echo.
-echo       The bridge is running, and its token is ready.
-
-rem ==========================================================
-rem  4 of 5 - tunnel
-rem ==========================================================
-echo.
-echo [4/5] Opening the public link...
-del tunnel.log >nul 2>&1
-start "Instinct Tunnel" cmd /c "cloudflared.exe tunnel --url http://127.0.0.1:8787 --no-autoupdate --logfile tunnel.log & echo. & echo The tunnel window stopped. & pause"
-
-echo       Waiting for Cloudflare to hand over the link.
-set /a tries=0
-:waiturl
-set "URL="
-if exist url.txt del url.txt >nul 2>&1
-powershell -NoProfile -ExecutionPolicy Bypass -Command "if (Test-Path tunnel.log) { $m = Select-String -Path tunnel.log -Pattern 'https://[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { Set-Content -Path url.txt -Value $m.Matches[0].Value -Encoding ascii } }"
-if exist url.txt set /p URL=<url.txt
-if defined URL goto :have_url
-set /a tries+=1
-if !tries! geq 60 (
-  echo.
-  echo       The link did not appear. Look in the "Instinct Tunnel"
-  echo       window: the https link is usually printed there, and you
-  echo       can copy it by hand. The token is in token.txt.
-  echo.
-  pause
-  exit /b 1
-)
-<nul set /p "=."
-timeout /t 1 >nul
-goto waiturl
-
-:have_url
+echo       The bridge is running.
 
 rem ==========================================================
 rem  5 of 5 - hand it over
 rem ==========================================================
-> ready.txt echo LINK: !URL!
->> ready.txt echo TOKEN: !TOKEN!
-type ready.txt | clip
-
-set "PKEY="
-if exist panel.key set /p PKEY=<panel.key
-
+echo.
+echo [5/5] Opening the page...
 echo.
 echo ==========================================================
-echo    Done. Send these two lines to your agent:
-echo.
-type ready.txt
+echo    Pick the agent in the page. It opens the tunnel for you,
+echo    then shows the link and the token.
 echo ==========================================================
 echo.
-echo They are in your clipboard as well, so you can paste them.
-echo The panel also has a ready message for your agent: press "copy the message" there.
+echo Keep this window open while you use the channel.
+echo To stop one channel: press "close channel" in the page.
+echo To stop everything: close the "Agent Bridge" window.
 echo.
-echo Keep this window open while you use the bridge.
-echo To stop everything: press the stop button in the panel,
-echo or close the "Instinct Bridge" and "Instinct Tunnel" windows.
-echo.
-echo Opening the panel in your browser...
 if defined PKEY (
   start "" "http://127.0.0.1:8787/?k=!PKEY!"
 ) else (
-  echo.
-  echo       The panel key was not written yet. Look at the "Instinct
+  echo       The panel key was not written yet. Look at the "Agent
   echo       Bridge" window: it prints the full panel link, open that one.
 )
 echo.

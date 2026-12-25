@@ -1,7 +1,11 @@
 token.txt
-commands.log
-cloudflared.exe
-*.log
-ready.txt
-tunnel.log
 panel.key
+commands.log
+chat.log
+ready.txt
+*.log
+cfurl.txt
+ngurl.txt
+cloudflared.exe
+ngrok.exe
+ngrok.zip

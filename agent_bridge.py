@@ -1,17 +1,20 @@
 #!/usr/bin/env python3
 '''
-Instinct PC Bridge
-==================
+Agent PC Channel
+================
 
-A tiny local HTTP server that lets your Instinct agent run commands on this
-computer while you keep the window open.
+A tiny local HTTP server that lets an AI agent run commands on this computer
+while you keep the window open. It works with any agent: the agent only needs
+the public link and the token.
 
 * Listens on 127.0.0.1 only. Nothing is exposed until you also start a tunnel.
+* Two tunnels are supported, Cloudflare and ngrok, and both can run at once.
+  The panel shows one tab per tunnel with its own link.
 * Every command is printed in the window and appended to commands.log.
 * The access token is generated once, stored in token.txt, and never leaves
   this folder. Do not commit token.txt anywhere.
 * The control panel (index.html) is served from here, so open
-  http://127.0.0.1:8787/?k=<panel key> to see the link, the token and the
+  http://127.0.0.1:8787/?k=<panel key> to see the links, the token and the
   commands as they happen. The panel key is in panel.key.
 
 Run:  python agent_bridge.py
@@ -20,9 +23,11 @@ Run:  python agent_bridge.py
 import datetime
 import json
 import os
+import re
 import secrets
 import time
 import subprocess
+import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import urlparse, parse_qs
 
@@ -34,9 +39,26 @@ BASE = os.path.dirname(os.path.abspath(__file__))
 TOKEN_FILE = os.path.join(BASE, 'token.txt')
 LOG_FILE = os.path.join(BASE, 'commands.log')
 CHAT_FILE = os.path.join(BASE, 'chat.log')
-READY_FILE = os.path.join(BASE, 'ready.txt')
+CF_LOG = os.path.join(BASE, 'tunnel.log')
+NGROK_LOG = os.path.join(BASE, 'ngrok.log')
 PANEL_FILE = os.path.join(BASE, 'index.html')
 KEY_FILE = os.path.join(BASE, 'panel.key')
+
+NGROK_API = 'http://127.0.0.1:4040/api/tunnels'
+CF_URL_RE = re.compile(r'https://[a-z0-9][a-z0-9-]*\.trycloudflare\.com')
+NGROK_URL_RE = re.compile(r'https://[a-z0-9][a-z0-9.-]*\.ngrok(?:-free)?\.(?:app|dev|io)')
+TUNNELS = ('cloudflare', 'ngrok')
+
+# One channel per agent. The tunnel is fixed per agent; the token is new every time.
+AGENTS = {
+    'instinct': {'name': 'Instinct', 'tunnel': 'cloudflare'},
+    'muse': {'name': 'Muse', 'tunnel': 'ngrok'},
+}
+PRESETS = {
+    'instinct': {'tunnel': 'cloudflare', 'port': PORT, 'new_token': True, 'autostart': True},
+    'muse': {'tunnel': 'ngrok', 'port': PORT, 'new_token': True, 'autostart': True},
+}
+ACTIVE = None          # the agent whose channel is open, or None
 
 
 def _read(path):
@@ -55,6 +77,18 @@ def load_token():
     with open(TOKEN_FILE, 'w', encoding='utf-8') as fh:
         fh.write(token)
     return token
+
+
+def new_token():
+    """A fresh token for every channel. Written to token.txt."""
+    global TOKEN
+    TOKEN = secrets.token_urlsafe(24)
+    try:
+        with open(TOKEN_FILE, 'w', encoding='utf-8') as fh:
+            fh.write(TOKEN)
+    except Exception:
+        pass
+    return TOKEN
 
 
 def load_key():
@@ -116,33 +150,246 @@ def trim_log():
         pass
 
 
-def stop_tunnel():
-    """Close the Cloudflare quick tunnel. The bridge itself keeps running."""
+def _kill_posix(name):
+    """Stop the tunnel program we started, and nothing else."""
+    wanted = os.path.join(BASE, name)
     killed = False
     try:
-        if os.name == 'nt':
-            subprocess.run('taskkill /F /IM cloudflared.exe', shell=True,
-                           capture_output=True, timeout=20)
-        else:
-            subprocess.run('pkill -f cloudflared', shell=True,
-                           capture_output=True, timeout=20)
-        killed = True
-    except Exception:
-        killed = False
-    try:
-        if os.path.exists(READY_FILE):
-            os.remove(READY_FILE)
+        out = subprocess.run(['ps', '-eo', 'pid,args'], capture_output=True,
+                             timeout=10).stdout.decode('utf-8', 'replace')
+        for line in out.splitlines()[1:]:
+            parts = line.strip().split(None, 1)
+            if len(parts) != 2:
+                continue
+            pid, args = parts
+            if wanted in args or args.split()[0] == name:
+                try:
+                    os.kill(int(pid), 15)
+                    killed = True
+                except Exception:
+                    pass
     except Exception:
         pass
-    log('TUNNEL CLOSED by the panel' if killed else 'TUNNEL CLOSE FAILED')
     return killed
 
 
-def tunnel_link():
-    for line in _read(READY_FILE).splitlines():
-        if line.upper().startswith('LINK:'):
-            return line.split(':', 1)[1].strip()
+def _kill(which):
+    """Stop one tunnel program. The bridge itself keeps running."""
+    try:
+        if os.name == 'nt':
+            exe = 'cloudflared.exe' if which == 'cloudflare' else 'ngrok.exe'
+            subprocess.run('taskkill /F /IM ' + exe, shell=True,
+                           capture_output=True, timeout=20)
+        else:
+            _kill_posix('cloudflared' if which == 'cloudflare' else 'ngrok')
+        log('TUNNEL CLOSED (' + which + ')')
+        return True
+    except Exception:
+        log('TUNNEL CLOSE FAILED (' + which + ')')
+        return False
+
+
+def stop_tunnel(which='all'):
+    if which in ('all', ''):
+        ok = True
+        for name in TUNNELS:
+            ok = _kill(name) and ok
+        return ok
+    if which not in TUNNELS:
+        return False
+    return _kill(which)
+
+
+def _last_match(pattern, text):
+    found = pattern.findall(text)
+    return found[-1] if found else ''
+
+
+def _ngrok_api_url():
+    """The ngrok agent answers on its own local API while it is running."""
+    try:
+        with urllib.request.urlopen(NGROK_API, timeout=1.2) as resp:
+            data = json.loads(resp.read().decode('utf-8', 'replace'))
+        for item in data.get('tunnels', []):
+            url = (item.get('public_url') or '').strip()
+            if url.startswith('https://'):
+                return url
+    except Exception:
+        pass
     return ''
+
+
+_procs = {'at': 0.0, 'value': {}}
+
+
+def _running_processes():
+    """Which tunnel programs are running right now. Cached for a few seconds."""
+    now = time.time()
+    if now - _procs['at'] < 4:
+        return _procs['value']
+    text = ''
+    try:
+        if os.name == 'nt':
+            text = subprocess.run(['tasklist', '/FO', 'CSV', '/NH'],
+                                  capture_output=True, timeout=10).stdout.decode('utf-8', 'replace')
+        else:
+            text = subprocess.run(['ps', '-eo', 'args'],
+                                  capture_output=True, timeout=10).stdout.decode('utf-8', 'replace')
+    except Exception:
+        text = ''
+    low = text.lower()
+    value = {}
+    if low:
+        value = {'cloudflare': 'cloudflared' in low, 'ngrok': 'ngrok' in low}
+    _procs['at'] = now
+    _procs['value'] = value
+    return value
+
+
+def tunnel_state():
+    """Link and liveness for each tunnel. A dead tunnel reports no link."""
+    procs = _running_processes()
+
+    cf_link = _last_match(CF_URL_RE, _read(CF_LOG))
+    cf_live = bool(cf_link) and procs.get('cloudflare', True)
+
+    ng_api = _ngrok_api_url()
+    ng_link = ng_api or _last_match(NGROK_URL_RE, _read(NGROK_LOG))
+    ng_live = bool(ng_api) or (bool(ng_link) and procs.get('ngrok', True))
+
+    return {
+        'cloudflare': {'link': cf_link if cf_live else '', 'running': cf_live},
+        'ngrok': {'link': ng_link if ng_live else '', 'running': ng_live},
+    }
+
+
+def ngrok_config_path():
+    if os.name == 'nt':
+        base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
+        return os.path.join(base, 'ngrok', 'ngrok.yml')
+    return os.path.join(os.path.expanduser('~'), '.config', 'ngrok', 'ngrok.yml')
+
+
+def ngrok_has_token():
+    """True once ngrok has an authtoken on this machine. Asked only once."""
+    return 'authtoken' in _read(ngrok_config_path())
+
+
+def save_ngrok_token(token):
+    """Hand the authtoken to ngrok once. ngrok keeps it; we never store or log it."""
+    token = (token or '').strip()
+    if not token or len(token) < 20 or any(c.isspace() for c in token):
+        return False
+    exe = 'ngrok.exe' if os.name == 'nt' else 'ngrok'
+    path = os.path.join(BASE, exe)
+    if not os.path.exists(path):
+        path = exe
+    flags = 0x08000000 if os.name == 'nt' else 0
+    try:
+        proc = subprocess.run([path, 'config', 'add-authtoken', token], cwd=BASE,
+                              capture_output=True, timeout=40, creationflags=flags)
+        ok = (proc.returncode == 0) and ngrok_has_token()
+    except Exception as exc:
+        log('NGROK TOKEN FAILED: ' + str(exc))
+        return False
+    log('NGROK TOKEN SAVED' if ok else 'NGROK TOKEN REJECTED')
+    return ok
+
+
+def start_tunnel(which):
+    """Start one tunnel program, hidden, logging to its own file."""
+    if which == 'cloudflare':
+        exe = 'cloudflared.exe' if os.name == 'nt' else 'cloudflared'
+    else:
+        exe = 'ngrok.exe' if os.name == 'nt' else 'ngrok'
+    path = os.path.join(BASE, exe)
+    if not os.path.exists(path):
+        path = exe          # fall back to PATH
+    logfile = CF_LOG if which == 'cloudflare' else NGROK_LOG
+    try:
+        if os.path.exists(logfile):
+            os.remove(logfile)
+    except Exception:
+        pass
+    if which == 'cloudflare':
+        cmd = [path, 'tunnel', '--url', 'http://127.0.0.1:' + str(PORT), '--no-autoupdate', '--logfile', logfile]
+    else:
+        cmd = [path, 'http', '127.0.0.1:' + str(PORT), '--log', logfile, '--log-format=json']
+    flags = 0
+    if os.name == 'nt':
+        flags = 0x08000000          # CREATE_NO_WINDOW: no console pops up
+    try:
+        subprocess.Popen(cmd, cwd=BASE, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL,
+                         creationflags=flags)
+        log('TUNNEL START ' + which)
+        return True
+    except Exception as exc:
+        log('TUNNEL START FAILED ' + which + ': ' + str(exc))
+        return False
+
+
+def channel_state():
+    """What the panel needs: both agents, the active one, the token, the presets."""
+    tunnels = tunnel_state()
+    agents = {}
+    for key, cfg in AGENTS.items():
+        st = tunnels.get(cfg['tunnel']) or {'link': '', 'running': False}
+        agents[key] = {
+            'name': cfg['name'],
+            'tunnel': cfg['tunnel'],
+            'link': st['link'],
+            'running': bool(st['running']),
+        }
+    active = ACTIVE if ACTIVE in AGENTS else None
+    token = TOKEN if active else ''
+    return {
+        'ok': True,
+        'active': active,
+        'token': token,
+        'agents': agents,
+        'ngrok_needs_token': not ngrok_has_token(),
+        'presets': PRESETS,
+        'host': os.environ.get('COMPUTERNAME', ''),
+        'log': recent_log(),
+    }
+
+
+def open_channel(agent, fresh_token=False):
+    """Open the channel for one agent. Any other agent's tunnel is closed first."""
+    global ACTIVE
+    if agent not in AGENTS:
+        return False
+    which = AGENTS[agent]['tunnel']
+    other = AGENTS[agent]['tunnel']
+    for key, cfg in AGENTS.items():
+        if cfg['tunnel'] != other:
+            _kill(cfg['tunnel'])
+    already = tunnel_state().get(which, {}).get('running')
+    if fresh_token or not TOKEN or not already:
+        new_token()
+    if which == 'ngrok' and not ngrok_has_token():
+        ACTIVE = agent
+        log('CHANNEL OPEN ' + agent + ' (ngrok needs a token)')
+        return True
+    if not already:
+        start_tunnel(which)
+    ACTIVE = agent
+    log('CHANNEL OPEN ' + agent + ' (' + which + ')')
+    return True
+
+
+def close_channel(agent=None):
+    global ACTIVE
+    if agent in AGENTS:
+        _kill(AGENTS[agent]['tunnel'])
+    else:
+        for cfg in AGENTS.values():
+            _kill(cfg['tunnel'])
+    if agent is None or agent == ACTIVE:
+        ACTIVE = None
+    log('CHANNEL CLOSED')
+    return True
 
 
 def recent_log(limit=15):
@@ -154,7 +401,7 @@ CHAT_KEEP = 200
 
 
 def add_chat(who, text):
-    """Append one chat line. who is 'you' (the person at the PC) or 'layla'."""
+    """Append one chat line. who is 'you' (the person at the PC) or 'agent'."""
     text = (text or '').strip()
     if not text:
         return False
@@ -225,13 +472,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == '/status':
             if not key or key != PANEL_KEY:
                 return self._send(401, {'error': 'bad panel key'})
-            return self._send(200, {
-                'ok': True,
-                'link': tunnel_link(),
-                'token': TOKEN,
-                'host': os.environ.get('COMPUTERNAME', ''),
-                'log': recent_log(),
-            })
+            return self._send(200, channel_state())
 
         if path == '/chat':
             if not key or key != PANEL_KEY:
@@ -269,13 +510,47 @@ class Handler(BaseHTTPRequestHandler):
                 data = json.loads(self.rfile.read(length) or b'{}')
             except Exception:
                 return self._send(400, {'error': 'bad json'})
-            ok = add_chat('layla', data.get('text', ''))
+            ok = add_chat('agent', data.get('text', ''))
             return self._send(200, {'ok': ok})
+        if path == '/open':
+            q = self._query()
+            if q.get('k', [''])[0] != PANEL_KEY:
+                return self._send(401, {'error': 'bad panel key'})
+            agent = (q.get('agent', [''])[0] or '').lower()
+            ok = open_channel(agent, fresh_token=(q.get('fresh', [''])[0] == '1'))
+            return self._send(200 if ok else 400, channel_state() if ok else {'error': 'bad agent'})
+
+        if path == '/ngrok-token':
+            if self._query().get('k', [''])[0] != PANEL_KEY:
+                return self._send(401, {'error': 'bad panel key'})
+            length = int(self.headers.get('Content-Length', '0') or '0')
+            try:
+                data = json.loads(self.rfile.read(length) or b'{}')
+            except Exception:
+                return self._send(400, {'error': 'bad json'})
+            ok = save_ngrok_token(data.get('token', ''))
+            if ok and ACTIVE == 'muse':
+                start_tunnel('ngrok')
+            payload = channel_state()
+            payload['saved'] = ok
+            return self._send(200 if ok else 400, payload)
+
+        if path == '/close':
+            q = self._query()
+            if q.get('k', [''])[0] != PANEL_KEY:
+                return self._send(401, {'error': 'bad panel key'})
+            agent = (q.get('agent', [''])[0] or '').lower()
+            close_channel(agent if agent in AGENTS else None)
+            return self._send(200, channel_state())
+
         if path == '/stop-tunnel':
             if self._query().get('k', [''])[0] != PANEL_KEY:
                 return self._send(401, {'error': 'bad panel key'})
-            ok = stop_tunnel()
-            return self._send(200, {'ok': ok, 'link': ''})
+            which = (self._query().get('t', ['all'])[0] or 'all').lower()
+            ok = stop_tunnel(which)
+            tunnels = tunnel_state()
+            return self._send(200, {'ok': ok, 'tunnels': tunnels,
+                                    'link': tunnels['cloudflare']['link']})
         if not self._authorised():
             return self._send(401, {'error': 'bad token'})
         length = int(self.headers.get('Content-Length', '0'))
@@ -313,7 +588,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    print('Instinct PC Bridge')
+    print('Agent PC Channel')
     print('Listening on http://' + HOST + ':' + str(PORT))
     print('Token (keep it secret): ' + TOKEN)
     print('Panel: http://' + HOST + ':' + str(PORT) + '/?k=' + PANEL_KEY)
