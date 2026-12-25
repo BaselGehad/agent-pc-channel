@@ -21,10 +21,12 @@ The page also checks the three things it needs and shows each one as found or mi
 
 **Pick an agent.** The home screen has one card per agent, with the tunnel it uses:
 
-| Card | Tunnel | Link you get |
+| Card | Default tunnel | Link you get |
 | --- | --- | --- |
 | **Instinct** | Cloudflare quick tunnel (`cloudflared`) | `https://something.trycloudflare.com` |
 | **Muse** | ngrok (`ngrok http`) | `https://something.ngrok-free.app` |
+
+The tunnel is not fixed to one agent: **ngrok works for both**, so it is a full stand-in for cloudflared. If you pick Instinct and `cloudflared.exe` is not on the machine, the page opens the channel on ngrok and says so. An agent's button only stays closed when neither tunnel program is there. On the channel screen you can switch the tunnel by hand (Cloudflare or ngrok); the choice lasts for that channel and nothing is saved, so every run starts from the default again.
 
 **The channel.** Picking an agent opens its tunnel and shows the link, the token, and the exact request to send. The back arrow returns to the home screen at any time.
 
@@ -98,10 +100,12 @@ Every command the agent sends is printed in the bridge window, in the page, and 
 
 **اختار الإيجنت.** الصفحة الرئيسية فيها كارت لكل إيجنت مع النفق بتاعه:
 
-| الكارت | النفق | اللينك |
+| الكارت | النفق الافتراضي | اللينك |
 | --- | --- | --- |
 | **Instinct** | كلاودفلير (`cloudflared`) | `https://something.trycloudflare.com` |
 | **Muse** | ngrok (`ngrok http`) | `https://something.ngrok-free.app` |
+
+والنفق مش مربوط بإيجنت واحد: **ngrok شغّال للاتنين**، يعني بديل كامل لكلاودفلير. لو اخترت Instinct و`cloudflared.exe` مش موجود على الجهاز، الصفحة بتفتح الشانل على ngrok وبتقول كده. وزرار الإيجنت بيفضل مقفول بس لما مفيش أي أداة نفق متاحة خالص. وفي شاشة الشانل تقدر تغيّر النفق بإيدك (كلاودفلير أو ngrok)؛ الاختيار بيفضل للشانل ده بس ومفيش حفظ، فكل تشغيل بيبدأ من الافتراضي.
 
 **الشانل.** أول ما تختار إيجنت، نفقـه بيفتح، والصفحة بتعرض اللينك والتوكن والطلب اللي بيتبعت بالظبط. وسهم الرجوع فوق بيرجّعك للصفحة الرئيسية في أي وقت.
 

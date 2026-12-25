@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>PC Bridge</title>
+<title>Agent PC Channel</title>
 <style>
   *{box-sizing:border-box;margin:0;padding:0}
   body{background:#eef2f8;font-family:"Segoe UI","Noto Sans Arabic",Tahoma,sans-serif;color:#0b1220;padding:32px 22px 48px}
@@ -106,6 +106,10 @@
   .opt span{font-size:13.5px;color:#64748b;line-height:1.8;display:block}
   .kv{display:flex;justify-content:space-between;font-size:13.5px;color:#475569;border-top:1px dashed #e3e8ef;padding:7px 2px}
   .kv b{font-family:ui-monospace,Consolas,monospace;font-weight:600;color:#0b1220;direction:ltr}
+  .seg{display:flex;gap:6px;background:#f1f5fb;border:1px solid #e3e8ef;border-radius:12px;padding:5px;margin-bottom:14px}
+  .seg div{flex:1;text-align:center;font-size:14px;font-weight:600;color:#64748b;padding:9px 6px;border-radius:9px;cursor:pointer}
+  .seg div.on{background:#fff;color:#1d4ed8;box-shadow:0 2px 6px rgba(15,23,42,.08)}
+  .seg div.off{opacity:.45;cursor:not-allowed}
   .pf{background:#fff;border:1px solid #e3e8ef;border-radius:14px;padding:14px 16px;margin:14px 0 4px;box-shadow:0 6px 16px rgba(15,23,42,.04)}
   .pfhead{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
   .pfhead b{font-size:15px}
@@ -188,7 +192,7 @@
 <div id="intro">
   <div id="introCard">
     <svg viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="1.7" width="46" height="46"><rect x="2.5" y="4" width="19" height="13" rx="2.5"/><path d="M8 17.2v3.3l4.2-3.3"/><path d="M7 8.5h10M7 12h6"/></svg>
-    <h2>PC Bridge</h2>
+    <h2>Agent PC Channel</h2>
     <p>اختار الإيجنت اللي عايزه، والصفحة هتفتح له شانل على الجهاز ده: لينك وتوكن، وطريقة الاستخدام جاهزة تبعتها للمساعد.</p>
     <p>وتقدر كمان تتكلم معاه من الشات اللي تحت.</p>
     <div class="by">Made by <b>agent-pc-channel</b></div>
@@ -199,7 +203,7 @@
 <canvas id="bg"></canvas>
 <div class="wrap">
   <div class="top">
-    <h1>PC Bridge</h1>
+    <h1>Agent PC Channel</h1>
     <span class="pill off" id="pill"><i></i><span id="pillText">بيتحمّل</span></span>
   </div>
 
@@ -237,6 +241,11 @@
     <button class="back" id="backHome">→ الرئيسية</button>
     <div class="top2"><img id="chLogo" alt=""><h2 id="chName">—</h2><span class="pill" id="chPill"><i></i><span id="chPillText">شانل شغّال</span></span></div>
     <div class="sub" id="chSub">—</div>
+    <div class="note" id="chNote" style="margin-bottom:12px"></div>
+    <div class="seg" id="tunnelSeg">
+      <div data-tunnel="cloudflare">كلاودفلير</div>
+      <div data-tunnel="ngrok">ngrok</div>
+    </div>
     <div class="pf" id="pfChannel">
       <div class="pfhead"><b>المتطلبات</b><button class="recheck">افحص تاني</button></div>
       <div class="pfbody"></div>
@@ -2692,13 +2701,11 @@ function renderPreflight(){
     }).join('');
   });
 
+  const anyTool = !!((pf.cloudflare && pf.cloudflare.ok) || (pf.ngrok && pf.ngrok.ok));
   document.querySelectorAll('.agent').forEach(card=>{
-    const k = card.dataset.agent;
-    const tool = k === 'instinct' ? 'cloudflare' : 'ngrok';
-    const ok = !!(pf[tool] && pf[tool].ok);
-    card.classList.toggle('off', !ok);
+    card.classList.toggle('off', !anyTool);
     const why = card.querySelector('.why');
-    if(why) why.textContent = ok ? '' : ('محتاج ' + (tool === 'cloudflare' ? 'cloudflared.exe' : 'ngrok.exe') + ' على الجهاز. حمّله من اللينك اللي فوق، وبعدها الشانل بيفتح عادي.');
+    if(why) why.textContent = anyTool ? '' : 'محتاج cloudflared.exe أو ngrok.exe على الجهاز. حمّل واحد منهم من اللينك اللي فوق، وبعدها الشانل بيفتح عادي.';
   });
 }
 
@@ -2721,7 +2728,15 @@ function render(){
   if(a){
     $('chLogo').src = LOGOS[S.active] || '';
     $('chName').textContent = a.name;
-    $('chSub').textContent = TUNNEL_LABEL[a.tunnel] + ' — اللينك بيتغيّر كل مرة تفتح شانل جديد.';
+    const used = S.active_tunnel || a.tunnel;
+    $('chSub').textContent = TUNNEL_LABEL[used] + ' — اللينك بيتغيّر كل مرة تفتح شانل جديد.';
+    $('chNote').textContent = S.note || '';
+    $('chNote').style.display = S.note ? 'block' : 'none';
+    document.querySelectorAll('#tunnelSeg div').forEach(d=>{
+      const t = d.dataset.tunnel;
+      d.classList.toggle('on', t === used);
+      d.classList.toggle('off', !(S.tunnels_available && S.tunnels_available[t]));
+    });
     $('chPill').className = a.running ? 'pill' : 'pill off';
     $('chPillText').textContent = a.running ? 'شانل شغّال' : 'بيفتح…';
     $('link').textContent = a.link || (a.running ? 'استنى شوية، اللينك لسه بيطلع' : 'النفق لسه بيفتح…');
@@ -2777,6 +2792,20 @@ document.querySelectorAll('[data-copy]').forEach(b=>{
     if(!v) return;
     await copy(v);
     flash('اتنسخ');
+  });
+});
+
+document.querySelectorAll('#tunnelSeg div').forEach(d=>{
+  d.addEventListener('click', async ()=>{
+    if(d.classList.contains('off') || !S.active) return;
+    const t = d.dataset.tunnel;
+    if(t === (S.active_tunnel || '')) return;
+    try{
+      const r = await api('/open?agent=' + encodeURIComponent(S.active) + '&tunnel=' + encodeURIComponent(t), 'POST');
+      if(!r.ok) throw new Error('bad');
+      S = await r.json();
+      show('channel');
+    }catch(e){ flash('معرفتش أفتح النفق ده'); }
   });
 });
 

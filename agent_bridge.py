@@ -61,6 +61,8 @@ PRESETS = {
     'muse': {'tunnel': 'ngrok', 'port': PORT, 'new_token': True, 'autostart': True},
 }
 ACTIVE = None          # the agent whose channel is open, or None
+ACTIVE_TUNNEL = None   # the tunnel that channel actually uses
+CHANNEL_NOTE = ''      # a plain sentence when the page had to fall back
 
 
 def _read(path):
@@ -375,9 +377,13 @@ def channel_state():
         }
     active = ACTIVE if ACTIVE in AGENTS else None
     token = TOKEN if active else ''
+    pf = preflight()
     return {
         'ok': True,
         'active': active,
+        'active_tunnel': ACTIVE_TUNNEL if active else None,
+        'note': CHANNEL_NOTE if active else '',
+        'tunnels_available': {'cloudflare': pf['cloudflare']['ok'], 'ngrok': pf['ngrok']['ok']},
         'token': token,
         'agents': agents,
         'ngrok_needs_token': not ngrok_has_token(),
@@ -388,36 +394,54 @@ def channel_state():
     }
 
 
-def open_channel(agent, fresh_token=False):
-    """Open the channel for one agent. Any other agent's tunnel is closed first."""
-    global ACTIVE
+def open_channel(agent, fresh_token=False, tunnel=None):
+    """Open the channel for one agent. Any other tunnel is closed first.
+
+    The agent has a default tunnel. If that tool is missing the other one is
+    used and the page says so. Nothing is remembered between runs.
+    """
+    global ACTIVE, ACTIVE_TUNNEL, CHANNEL_NOTE
     if agent not in AGENTS:
         return False
-    which = AGENTS[agent]['tunnel']
-    check = preflight().get(which) or {}
-    if not check.get('ok'):
-        log('CHANNEL BLOCKED ' + agent + ': ' + which + ' is missing')
+    pf = preflight()
+    available = {'cloudflare': pf['cloudflare']['ok'], 'ngrok': pf['ngrok']['ok']}
+    if not any(available.values()):
+        log('CHANNEL BLOCKED ' + agent + ': no tunnel program is available')
         return False
-    other = AGENTS[agent]['tunnel']
-    for key, cfg in AGENTS.items():
-        if cfg['tunnel'] != other:
-            _kill(cfg['tunnel'])
+    which = tunnel if tunnel in TUNNELS else AGENTS[agent]['tunnel']
+    note = ''
+    if not available.get(which):
+        other = 'ngrok' if which == 'cloudflare' else 'cloudflare'
+        if not available.get(other):
+            log('CHANNEL BLOCKED ' + agent + ': ' + which + ' is missing')
+            return False
+        note = ('cloudflared.exe مش موجود على الجهاز، ففتحنا الشانل على ngrok.'
+                if other == 'ngrok' else
+                'ngrok.exe مش موجود على الجهاز، ففتحنا الشانل على كلاودفلير.')
+        which = other
+    for name in TUNNELS:
+        if name != which:
+            _kill(name)
     already = tunnel_state().get(which, {}).get('running')
     if fresh_token or not TOKEN or not already:
         new_token()
     if which == 'ngrok' and not ngrok_has_token():
         ACTIVE = agent
+        ACTIVE_TUNNEL = which
+        CHANNEL_NOTE = note
         log('CHANNEL OPEN ' + agent + ' (ngrok needs a token)')
         return True
     if not already:
         start_tunnel(which)
     ACTIVE = agent
-    log('CHANNEL OPEN ' + agent + ' (' + which + ')')
+    ACTIVE_TUNNEL = which
+    CHANNEL_NOTE = note
+    log('CHANNEL OPEN ' + agent + ' (' + which + ')' + (' [fallback]' if note else ''))
     return True
 
 
 def close_channel(agent=None):
-    global ACTIVE
+    global ACTIVE, ACTIVE_TUNNEL, CHANNEL_NOTE
     if agent in AGENTS:
         _kill(AGENTS[agent]['tunnel'])
     else:
@@ -425,6 +449,8 @@ def close_channel(agent=None):
             _kill(cfg['tunnel'])
     if agent is None or agent == ACTIVE:
         ACTIVE = None
+        ACTIVE_TUNNEL = None
+        CHANNEL_NOTE = ''
     log('CHANNEL CLOSED')
     return True
 
@@ -554,7 +580,8 @@ class Handler(BaseHTTPRequestHandler):
             if q.get('k', [''])[0] != PANEL_KEY:
                 return self._send(401, {'error': 'bad panel key'})
             agent = (q.get('agent', [''])[0] or '').lower()
-            ok = open_channel(agent, fresh_token=(q.get('fresh', [''])[0] == '1'))
+            tunnel = (q.get('tunnel', [''])[0] or '').lower()
+            ok = open_channel(agent, fresh_token=(q.get('fresh', [''])[0] == '1'), tunnel=tunnel)
             return self._send(200 if ok else 400, channel_state() if ok else {'error': 'bad agent'})
 
         if path == '/ngrok-token':
