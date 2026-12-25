@@ -270,6 +270,7 @@ def tunnel_state():
     }
 
 
+SCAN_BUDGET = 8                            # seconds, the whole search stops there
 FOUND = {'ngrok': '', 'cloudflare': ''}     # resolved paths, once found
 SCAN = {'running': False, 'started': 0.0, 'finished': 0.0}
 SCAN_SKIP = {'windows', 'winsxs', '$recycle.bin', 'system volume information',
@@ -320,7 +321,8 @@ def _quick_find(which):
 
 
 def _deep_scan(which, budget):
-    """Look one level inside the usual folders, then walk the drive until the budget runs out."""
+    """A short, bounded look: one level inside the usual folders, then a few
+    levels down the user and program trees. Never a whole-drive walk."""
     names = tool_names(which)
     for folder in _search_dirs():
         try:
@@ -334,13 +336,21 @@ def _deep_scan(which, budget):
         except Exception:
             pass
     deadline = time.time() + budget
-    roots = [os.environ.get('SystemDrive', 'C:') + os.sep] if os.name == 'nt' else ['/']
+    roots = _search_dirs()
+    max_depth = 4
     for root in roots:
+        if time.time() > deadline:
+            return ''
+        base_depth = root.rstrip(os.sep).count(os.sep)
         try:
             for dirpath, dirnames, filenames in os.walk(root):
                 if time.time() > deadline:
                     return ''
-                dirnames[:] = [d for d in dirnames if d.lower() not in SCAN_SKIP]
+                depth = dirpath.rstrip(os.sep).count(os.sep) - base_depth
+                if depth >= max_depth:
+                    dirnames[:] = []
+                else:
+                    dirnames[:] = [d for d in dirnames if d.lower() not in SCAN_SKIP]
                 for name in names:
                     if name in filenames:
                         return os.path.join(dirpath, name)
@@ -349,7 +359,7 @@ def _deep_scan(which, budget):
     return ''
 
 
-def start_scan(budget=25):
+def start_scan(budget=SCAN_BUDGET):
     """Search for the tunnel programs in the background, so the page never waits."""
     if SCAN['running']:
         return False
@@ -367,7 +377,7 @@ def start_scan(budget=25):
         finally:
             SCAN['running'] = False
             SCAN['finished'] = time.time()
-            log('SCAN DONE')
+            log('SCAN DONE in %.1fs' % (time.time() - SCAN['started']))
     threading.Thread(target=run, daemon=True).start()
     return True
 

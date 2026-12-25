@@ -17,7 +17,7 @@ Nothing here is tied to one agent. The page shows the link and the token, and an
 
 The page also checks what it needs and shows each one as found or missing, in this order: **Python**, **ngrok.exe**, **cloudflared.exe** (optional, the stand-in when ngrok does not work). A missing one comes with its official download link, and the button for that agent stays closed until it is there. Press **check again** after installing, no restart needed. The page never downloads or installs anything by itself.
 
-`ngrok.exe` and `cloudflared.exe` are looked for everywhere they usually land: PATH, this folder, your user folder, `Downloads`, `Desktop`, `Program Files`, then a wider search of the drive with a time limit. That search runs in the background, so the page never waits; it shows "looking…" while it runs, and whatever path it finds is the one used to start the tunnel.
+`ngrok.exe` and `cloudflared.exe` are looked for in this order: PATH, this folder, then the usual spots (your user folder and `ngrok` inside it, `LOCALAPPDATA`, `Program Files`, `Downloads`, `Desktop`, `Documents`), then a short bounded look a few levels down those same folders. The whole search stops after **8 seconds**; if the program is not there by then it counts as missing and the page shows the download link instead of waiting. There is no full-drive scan. The search runs in a background thread, so the page stays responsive and shows "looking…" only while it runs.
 
 ## The page
 
@@ -98,7 +98,7 @@ Every command the agent sends is printed in the bridge window, in the page, and 
 
 والصفحة كمان بتفحص اللي محتاجاه وبتقولك كل واحد موجود ولا ناقص، بالترتيب ده: **بايثون**، **ngrok.exe**، و**cloudflared.exe** (اختياري، بديل لو ngrok مشتغلش). والناقص جنبه لينك التحميل الرسمي، وزرار الإيجنت بيفضل مقفول لحد ما يتحمّل. دوس **افحص تاني** بعد ما تسطّب، من غير ما تعيد تشغيل حاجة. والصفحة عمرها ما بتنزّل أو بتثبّت أي حاجة لوحدها.
 
-والبحث عن `ngrok.exe` و`cloudflared.exe` بيدوّر في كل مكان بيتحطوا فيه عادة: الـPATH، والفولدر بتاع المشروع، وفولدر اليوزر، و`Downloads`، و`Desktop`، و`Program Files`، وبعدها بحث أوسع في القرص بحد زمني. البحث بيشتغل في الخلفية فالصفحة عمرها ما بتستناه؛ بتعرض "بيدوّر…" لحد ما يخلص، وأي مسار يلاقيه هو اللي بيتشغّل بيه النفق.
+والبحث عن `ngrok.exe` و`cloudflared.exe` بالترتيب ده: الـPATH، والفولدر بتاع المشروع، وبعدين الأماكن المعتادة (فولدر اليوزر وفولدر `ngrok` جواه، و`LOCALAPPDATA`، و`Program Files`، و`Downloads`، و`Desktop`، و`Documents`)، وبعدها لوك قصير على كام مستوى تحت في نفس الفولدرات دي. البحث كله بيقف بعد **8 ثواني**؛ لو الأداة مش موجودة لحد كده بتعتبر ناقصة والصفحة بتعرض لينك التحميل بدل ما تفضل مستنية. ومفيش بحث على القرص كله. البحث بيشتغل في thread في الخلفية فالصفحة بتفضل responsive، وبتعرض "بيدوّر…" وقت ما هو شغال بس.
 
 ## الصفحة
 
