@@ -2652,6 +2652,7 @@ const LOGOS = {instinct:'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADcAAACMC
 
 let S = {active:null, token:'', agents:{}, presets:{}, log:[]};
 let view = 'home';
+let logScrollPending = false;
 
 function api(path, method){
   const sep = path.indexOf('?') >= 0 ? '&' : '?';
@@ -2756,8 +2757,17 @@ function render(){
     $('presetPort').textContent = pre.port || '—';
   }
 
-  // log + pill
-  $('log').textContent = (S.log && S.log.length) ? S.log.join('\n') : 'لسه مفيش أوامر.';
+  // log + pill — keep the newest command in view
+  const logEl = $('log');
+  const logText = (S.log && S.log.length) ? S.log.join('\n') : 'لسه مفيش أوامر.';
+  if(logEl.textContent !== logText){
+    logEl.textContent = logText;
+    logScrollPending = true;
+  }
+  if(logScrollPending && logEl.clientHeight){
+    logEl.scrollTop = logEl.scrollHeight;
+    logScrollPending = false;
+  }
   renderQr();
 }
 
