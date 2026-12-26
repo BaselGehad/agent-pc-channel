@@ -96,8 +96,19 @@ echo.
 echo       Nothing is downloaded here. Pick the agent in the page that
 echo       opens next; if your pick needs a program that is not on this
 echo       computer, this window asks you about it right then.
-set "NGCFG=%LOCALAPPDATA%\ngrok\ngrok.yml"
-if defined AGENT_PC_NGROK if not exist "!NGCFG!" (
+set "NGCFG="
+set "NGCFG_CANDIDATE=%LOCALAPPDATA%\ngrok\ngrok.yml"
+if exist "!NGCFG_CANDIDATE!" (
+  findstr /i /c:"authtoken:" "!NGCFG_CANDIDATE!" >nul 2>nul
+  if not errorlevel 1 set "NGCFG=!NGCFG_CANDIDATE!"
+)
+if not defined NGCFG for %%F in ("%LOCALAPPDATA%\Packages\ngrok.ngrok_*\LocalCache\Local\ngrok\ngrok.yml") do (
+  if exist "%%~fF" (
+    findstr /i /c:"authtoken:" "%%~fF" >nul 2>nul
+    if not errorlevel 1 if not defined NGCFG set "NGCFG=%%~fF"
+  )
+)
+if defined AGENT_PC_NGROK if not defined NGCFG (
   echo.
   echo       ngrok has no account token yet. The page asks for it once,
   echo       or run this in this folder:
