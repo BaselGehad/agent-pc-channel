@@ -13,18 +13,17 @@ echo ==========================================================
 echo    Agent PC Channel
 echo ==========================================================
 echo.
-echo This window checks what the channel needs, one step at a time,
-echo and tells you what it is doing. Nothing is installed or
-echo downloaded without asking you first.
+echo This window opens the page first, and you pick the agent there.
+echo It only asks about a download after your pick needs one, and
+echo nothing is installed or downloaded without asking you first.
 echo.
-echo When it is done, the page opens on its own. Pick the agent
-echo there and the page opens its tunnel by itself.
+echo Pick the agent in the page and it opens its tunnel by itself.
 echo.
 
 rem ==========================================================
-rem  1 of 5 - Python
+rem  1 of 4 - Python
 rem ==========================================================
-echo [1/5] Looking for Python 3 on this computer...
+echo [1/4] Looking for Python 3 on this computer...
 call :detect_python
 
 if defined PY (
@@ -75,121 +74,41 @@ exit /b 1
 :have_python
 
 rem ==========================================================
-rem  2 of 5 - cloudflared (the first tunnel)
+rem  2 of 4 - the tunnel programs (looked for, never asked about here)
 rem ==========================================================
 echo.
-echo [2/5] Checking the first tunnel program (cloudflared)...
-if exist cloudflared.exe (
-  echo       Found cloudflared.exe, nothing to download.
-  goto :have_cf
+echo [2/4] Looking for the tunnel programs...
+call :find_tool ngrok
+if defined TOOLPATH (
+  set "AGENT_PC_NGROK=!TOOLPATH!"
+  echo       ngrok is here: "!TOOLPATH!"
+) else (
+  echo       ngrok is not on this computer yet.
 )
-
-echo       cloudflared.exe is not here yet. It is about 55 MB, it is
-echo       downloaded once, and it stays in this folder after that.
+call :find_tool cloudflared
+if defined TOOLPATH (
+  set "AGENT_PC_CLOUDFLARED=!TOOLPATH!"
+  echo       cloudflared is here: "!TOOLPATH!"
+) else (
+  echo       cloudflared is not on this computer yet.
+)
 echo.
-choice /c YN /n /m "      Download it now?  [Y]es / [N]o: "
-if errorlevel 2 goto :no_cf
-
-echo.
-echo       Downloading cloudflared, one time, please wait...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'cloudflared.exe' -UseBasicParsing; exit 0 } catch { exit 1 }"
-if not exist cloudflared.exe goto :cf_fail
-echo       Downloaded.
-goto :have_cf
-
-:no_cf
-echo.
-echo       Fine, nothing was downloaded.
-echo.
-echo       Without cloudflared the Instinct tab cannot open a tunnel.
-echo       You can download it yourself and put it in this folder with
-echo       the name cloudflared.exe:
-echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
-echo       Then run start.bat again.
-echo.
-goto :have_cf_skip
-
-:cf_fail
-echo.
-echo       The download did not finish. Either the internet is down or
-echo       something blocked it.
-echo.
-echo       You can download it yourself and put it in this folder with
-echo       the name cloudflared.exe:
-echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
-echo       Then run start.bat again.
-echo.
-goto :have_cf_skip
-
-:have_cf
-set "HAVECF=1"
-goto :ask_ngrok
-
-:have_cf_skip
-set "HAVECF=0"
-
-rem ==========================================================
-rem  3 of 5 - ngrok (the second tunnel, optional)
-rem ==========================================================
-:ask_ngrok
-echo.
-echo [3/5] Checking the second tunnel program (ngrok)...
-if not exist ngrok.exe goto :ask_ngrok_dl
-echo       Found ngrok.exe.
-goto :check_ngtoken
-
-:ask_ngrok_dl
-echo       ngrok.exe is not here yet. It is about 12 MB, it is
-echo       downloaded once, and it stays in this folder after that.
-echo       ngrok needs a free ngrok account and its authtoken before
-echo       it can open a tunnel.
-echo.
-choice /c YN /n /m "      Download ngrok now?  [Y]es / [N]o: "
-if errorlevel 2 goto :no_ngrok
-
-echo.
-echo       Downloading ngrok, one time, please wait...
-powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip' -OutFile 'ngrok.zip' -UseBasicParsing; Expand-Archive -Path 'ngrok.zip' -DestinationPath '.' -Force; Remove-Item 'ngrok.zip' -Force; exit 0 } catch { exit 1 }"
-if not exist ngrok.exe goto :ng_fail
-echo       Downloaded.
-goto :check_ngtoken
-
-:ng_fail
-echo.
-echo       The ngrok download did not finish, so the Muse tab will not
-echo       have a tunnel. The Instinct tab still works.
-echo.
-goto :no_ngrok
-
-:check_ngtoken
+echo       Nothing is downloaded here. Pick the agent in the page that
+echo       opens next; if your pick needs a program that is not on this
+echo       computer, this window asks you about it right then.
 set "NGCFG=%LOCALAPPDATA%\ngrok\ngrok.yml"
-if exist "!NGCFG!" (
-  set "HAVENG=1"
-  echo       ngrok is set up.
-  goto :have_ng
+if defined AGENT_PC_NGROK if not exist "!NGCFG!" (
+  echo.
+  echo       ngrok has no account token yet. The page asks for it once,
+  echo       or run this in this folder:
+  echo           ngrok config add-authtoken YOUR_TOKEN
 )
-echo.
-echo       ngrok is here, but it has no account token yet. Create a
-echo       free account at https://dashboard.ngrok.com and copy your
-echo       authtoken, then run this once in this folder:
-echo.
-echo           ngrok config add-authtoken YOUR_TOKEN
-echo.
-echo       Until then the Muse tab has no tunnel, and the Instinct
-echo       tab still works.
-echo.
-goto :no_ngrok
-
-:no_ngrok
-echo       ngrok tunnel: not available.
-
-:have_ng
 
 rem ==========================================================
-rem  4 of 5 - bridge
+rem  3 of 4 - bridge
 rem ==========================================================
 echo.
-echo [4/5] Starting the bridge...
+echo [3/4] Starting the bridge...
 netstat -ano | findstr /r /c:":8787 .*LISTENING" >nul 2>nul
 if not errorlevel 1 (
   echo       Port 8787 is already busy, so an older copy of the bridge
@@ -226,10 +145,10 @@ echo.
 echo       The bridge is running.
 
 rem ==========================================================
-rem  5 of 5 - hand it over
+rem  4 of 4 - open the page, then wait for the pick
 rem ==========================================================
 echo.
-echo [5/5] Opening the page...
+echo [4/4] Opening the page...
 echo.
 echo ==========================================================
 echo    Pick the agent in the page. It opens the tunnel for you,
@@ -247,12 +166,174 @@ if defined PKEY (
   echo       Bridge" window: it prints the full panel link, open that one.
 )
 echo.
-pause
+echo Waiting for your pick in the page. If the pick needs a program
+echo that is not on this computer, this window asks you about it here.
+echo.
+set "NEEDFILE=%TEMP%\agent-pc-channel-needs.txt"
+if exist "!NEEDFILE!" del "!NEEDFILE!" >nul 2>&1
+
+:waitpick
+if exist "!NEEDFILE!" goto :readneed
+timeout /t 3 >nul
+goto :waitpick
+
+:readneed
+set "NEEDAGENT="
+set "NEEDTOOL="
+set "NEEDNAME="
+for /f "usebackq tokens=1,2 delims=," %%a in ("!NEEDFILE!") do (
+  set "NEEDAGENT=%%a"
+  set "NEEDTOOL=%%b"
+)
+del "!NEEDFILE!" >nul 2>&1
+set "NEEDNAME=!NEEDAGENT!"
+if /i "!NEEDAGENT!"=="instinct" set "NEEDNAME=Instinct"
+if /i "!NEEDAGENT!"=="muse" set "NEEDNAME=Muse"
+if /i "!NEEDTOOL!"=="ngrok" goto :need_ngrok
+if /i "!NEEDTOOL!"=="cloudflare" goto :need_cloudflared
+goto :waitpick
+
+:need_cloudflared
+echo.
+echo ==========================================================
+echo    The !NEEDNAME! channel needs cloudflared, and it is not
+echo    on this computer.
+echo ==========================================================
+echo.
+echo       cloudflared is the Cloudflare tunnel program. It is about
+echo       55 MB, it is downloaded once, and it stays in this folder
+echo       after that.
+echo.
+choice /c YN /n /m "      Download it now?  [Y]es / [N]o: "
+if errorlevel 2 goto :need_cloudflared_no
+echo.
+echo       Downloading cloudflared, one time, please wait...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri 'https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe' -OutFile 'cloudflared.exe' -UseBasicParsing; exit 0 } catch { exit 1 }"
+if not exist cloudflared.exe goto :need_cloudflared_fail
+echo       Downloaded. Press the agent in the page again and it opens.
+echo.
+goto :waitpick
+
+:need_cloudflared_no
+echo.
+echo       Fine, nothing was downloaded.
+echo.
+echo       Without cloudflared the Instinct channel has no tunnel unless
+echo       ngrok is there. You can download it yourself and put it in this
+echo       folder with the name cloudflared.exe:
+echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+echo       Then press the agent in the page again.
+echo.
+goto :waitpick
+
+:need_cloudflared_fail
+echo.
+echo       The download did not finish. Either the internet is down or
+echo       something blocked it. You can download it yourself and put it
+echo       in this folder with the name cloudflared.exe:
+echo       https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-windows-amd64.exe
+echo       Then press the agent in the page again.
+echo.
+goto :waitpick
+
+:need_ngrok
+echo.
+echo ==========================================================
+echo    The !NEEDNAME! channel needs ngrok, and it is not on this
+echo    computer.
+echo ==========================================================
+echo.
+echo       ngrok is about 12 MB, it is downloaded once, and it stays in
+echo       this folder after that. It also needs a free ngrok account and
+echo       its authtoken; the page asks for the token once.
+echo.
+choice /c YN /n /m "      Download ngrok now?  [Y]es / [N]o: "
+if errorlevel 2 goto :need_ngrok_no
+echo.
+echo       Downloading ngrok, one time, please wait...
+powershell -NoProfile -ExecutionPolicy Bypass -Command "$ProgressPreference='SilentlyContinue'; try { Invoke-WebRequest -Uri 'https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip' -OutFile 'ngrok.zip' -UseBasicParsing; Expand-Archive -Path 'ngrok.zip' -DestinationPath '.' -Force; Remove-Item 'ngrok.zip' -Force; exit 0 } catch { exit 1 }"
+if not exist ngrok.exe goto :need_ngrok_fail
+echo       Downloaded. Press the agent in the page again and it opens.
+echo.
+goto :waitpick
+
+:need_ngrok_no
+echo.
+echo       Fine, nothing was downloaded.
+echo.
+echo       Without ngrok the Muse channel has no tunnel, and the Instinct
+echo       channel has none unless cloudflared is there. You can download
+echo       ngrok yourself and put ngrok.exe in this folder:
+echo       https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip
+echo       Then press the agent in the page again.
+echo.
+goto :waitpick
+
+:need_ngrok_fail
+echo.
+echo       The ngrok download did not finish. Either the internet is down
+echo       or something blocked it. You can download ngrok yourself and
+echo       put ngrok.exe in this folder:
+echo       https://bin.equinox.io/c/bNyj1mQVY4c/ngrok-v3-stable-windows-amd64.zip
+echo       Then press the agent in the page again.
+echo.
+goto :waitpick
+
 exit /b 0
 
 rem ==========================================================
 rem  helpers
 rem ==========================================================
+
+:find_tool
+rem  %1 is the tool name without .exe: ngrok or cloudflared.
+rem  Sets TOOLPATH to the first copy found, and leaves it empty when
+rem  there is none. This folder wins, then PATH, then the usual install
+rem  folders, then a copy that is already running, then one folder
+rem  deeper inside those.
+set "TOOLPATH="
+set "TOOLNAME=%~1.exe"
+set "PF86=%ProgramFiles(x86)%"
+if exist "%~dp0%TOOLNAME%" (
+  set "TOOLPATH=%~dp0%TOOLNAME%"
+  exit /b
+)
+for /f "delims=" %%p in ('where %TOOLNAME% 2^>nul') do (
+  if not defined TOOLPATH set "TOOLPATH=%%p"
+)
+if defined TOOLPATH exit /b
+for %%d in (
+  "%LOCALAPPDATA%\Microsoft\WindowsApps"
+  "%LOCALAPPDATA%\Programs"
+  "%LOCALAPPDATA%\Microsoft\WinGet\Packages"
+  "%ProgramFiles%"
+  "%PF86%"
+  "%ProgramData%\chocolatey\bin"
+  "%USERPROFILE%\scoop\shims"
+  "%USERPROFILE%\ngrok"
+  "%USERPROFILE%\Downloads"
+) do (
+  if not defined TOOLPATH if exist "%%~d\%TOOLNAME%" set "TOOLPATH=%%~d\%TOOLNAME%"
+)
+if defined TOOLPATH exit /b
+rem  a copy that is running right now: its own path is the one to use
+for /f "delims=" %%p in ('powershell -NoProfile -Command "(Get-Process -Name %~1 -ErrorAction SilentlyContinue | Select-Object -First 1).Path" 2^>nul') do (
+  if not defined TOOLPATH if exist "%%p" set "TOOLPATH=%%p"
+)
+if defined TOOLPATH exit /b
+for %%d in (
+  "%LOCALAPPDATA%\Programs"
+  "%LOCALAPPDATA%\Microsoft\WinGet\Packages"
+  "%ProgramFiles%"
+  "%PF86%"
+  "%ProgramFiles%\WindowsApps"
+  "%USERPROFILE%\Downloads"
+) do (
+  if not defined TOOLPATH for /f "delims=" %%s in ('dir /b /ad "%%~d" 2^>nul') do (
+    if not defined TOOLPATH if exist "%%~d\%%s\%TOOLNAME%" set "TOOLPATH=%%~d\%%s\%TOOLNAME%"
+  )
+)
+exit /b
 
 :detect_python
 set "PY="

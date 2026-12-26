@@ -9,11 +9,12 @@ Nothing here is tied to one agent. The page shows the link and the token, and an
 ## How it works
 
 1. Double-click `start.bat`.
-2. It checks the computer step by step and tells you what it finds:
-   - **Python 3.** If it is missing, it asks you first. Only if you say yes does it download the official installer from python.org and install it.
-   - **cloudflared**, the Cloudflare tunnel program. Same deal: it asks before downloading.
-   - **ngrok**, the second tunnel program. Optional. ngrok needs a free account: create one at <https://dashboard.ngrok.com>, copy your authtoken, and run `ngrok config add-authtoken YOUR_TOKEN` once in this folder. That token stays on the machine; it is not part of what the page sets up.
-3. It starts the bridge and opens the page on `127.0.0.1:8787` by itself.
+2. It looks for **Python 3** first, because the bridge is written in Python. If it is missing, it asks you first. Only if you say yes does it download the official installer from python.org and install it.
+3. It looks for **ngrok** and **cloudflared** and says what it found, without asking anything: this folder first, then PATH (`where ngrok`, `where cloudflared`), then the usual install folders: `%LOCALAPPDATA%\Microsoft\WindowsApps` (the Microsoft Store), `%LOCALAPPDATA%\Programs`, `%LOCALAPPDATA%\Microsoft\WinGet\Packages`, `Program Files`, Chocolatey and Scoop. It also asks Windows for the path of a copy that is already running (`Get-Process`), so a program started from another folder counts too. A program that is already installed is used as it is, and the page is handed its exact path.
+4. It starts the bridge and opens the page on `127.0.0.1:8787` by itself. **You pick the agent in the page first.**
+5. Only after your pick, if that pick needs a program that is not on the computer, the `start.bat` window asks about that one download. Say no and nothing is downloaded: the window prints the official link so you can drop the program into this folder yourself, and the page still works with whatever is installed.
+
+ngrok also needs a free account: create one at <https://dashboard.ngrok.com>, copy your authtoken, and the page asks for it once (or run `ngrok config add-authtoken YOUR_TOKEN` in this folder). That token stays on the machine; it is not part of what the page sets up.
 
 The page also checks what it needs and shows each one as found or missing, in this order: **Python**, **ngrok.exe**, **cloudflared.exe** (optional, the stand-in when ngrok does not work). A missing one comes with its official download link, and the button for that agent stays closed until it is there. Press **check again** after installing, no restart needed. The page never downloads or installs anything by itself.
 
@@ -73,7 +74,7 @@ Every command the agent sends is printed in the bridge window, in the page, and 
 ## What you need
 
 - Windows 10 or 11.
-- Nothing else. `start.bat` offers to install Python 3, to download cloudflared, and to download ngrok. If you say no, it tells you what to do by hand and stops without changing anything.
+- Nothing else. `start.bat` offers to install Python 3, and to download cloudflared or ngrok only when the agent you picked in the page needs one. If you say no, it tells you what to do by hand and carries on with whatever is installed.
 
 ---
 
@@ -88,13 +89,12 @@ Every command the agent sends is printed in the bridge window, in the page, and 
 ## بيشتغل إزاي
 
 1. دوس دبل كيك على `start.bat`.
-2. بيشيّك على الجهاز خطوة خطوة ويقولك لقى إيه:
-   - **بايثون 3**: لو مش موجود بيسألك الأول، ومش بينزّله غير لما توافق.
-   - **cloudflared** بتاع كلاودفلير: نفس الكلام، بيسألك قبل ما ينزّل.
-   - **ngrok** النفق التاني (اختياري). محتاج حساب مجاني: اعمل حساب على <https://dashboard.ngrok.com>، انسخ الـauthtoken، وشغّل مرة واحدة في الفولدر ده:
-     `ngrok config add-authtoken YOUR_TOKEN`
-     التوكن ده بيفضل على الجهاز، ومش جزء من اللي الصفحة بتظبطه.
-3. بيشغّل البريدج ويفتح الصفحة على `127.0.0.1:8787` لوحده.
+2. بيدوّر على **بايثون 3** الأول، لأن البريدج مكتوب ببايثون. لو مش موجود بيسألك الأول، ومش بينزّله غير لما توافق.
+3. بيدوّر على **ngrok** و**cloudflared** ويقولك لقى إيه، من غير أي سؤال: الفولدر ده الأول، وبعدين الـPATH (`where ngrok` و`where cloudflared`)، وبعدين أماكن التثبيت المعتادة: `%LOCALAPPDATA%\Microsoft\WindowsApps` (بتاع Microsoft Store)، و`%LOCALAPPDATA%\Programs`، و`%LOCALAPPDATA%\Microsoft\WinGet\Packages`، و`Program Files`، وChocolatey وScoop. وكمان بيسأل ويندوز على مسار أي نسخة شغّالة بالفعل (`Get-Process`)، فحتى لو البرنامج شغّال من فولدر تاني بيتحسب. اللي متثبت أصلاً بيستخدمه زي ما هو، وبيقول للصفحة مساره بالظبط.
+4. بيشغّل البريدج ويفتح الصفحة على `127.0.0.1:8787` لوحده. **انت بتختار الإيجنت في الصفحة الأول.**
+5. وبعد اختيارك بس، لو الاختيار ده محتاج برنامج مش موجود على الجهاز، شباك `start.bat` بيسألك عن التنزيل ده وقتها. قلت لأ؟ مفيش حاجة بتتنزّل، والشباك بيطبع لينك التحميل الرسمي تحطه في الفولدر بنفسك، والصفحة بتشتغل باللي متثبت.
+
+وngrok محتاج حساب مجاني كمان: اعمل حساب على <https://dashboard.ngrok.com>، انسخ الـauthtoken، والصفحة بتطلبه مرة واحدة (أو شغّل `ngrok config add-authtoken YOUR_TOKEN` في الفولدر ده). التوكن ده بيفضل على الجهاز، ومش جزء من اللي الصفحة بتظبطه.
 
 والصفحة كمان بتفحص اللي محتاجاه وبتقولك كل واحد موجود ولا ناقص، بالترتيب ده: **بايثون**، **ngrok.exe**، و**cloudflared.exe** (اختياري، بديل لو ngrok مشتغلش). والناقص جنبه لينك التحميل الرسمي، وزرار الإيجنت بيفضل مقفول لحد ما يتحمّل. دوس **افحص تاني** بعد ما تسطّب، من غير ما تعيد تشغيل حاجة. والصفحة عمرها ما بتنزّل أو بتثبّت أي حاجة لوحدها.
 
@@ -154,4 +154,4 @@ Body:    {"cmd": "dir"}
 ## اللي محتاجه
 
 - ويندوز 10 أو 11.
-- مش محتاج حاجة تانية. `start.bat` بيعرض عليك تسطيب بايثون 3 وتنزيل cloudflared وngrok. ولو قلت لأ، بيقولك تعمل إيه بإيدك ويقف من غير ما يغيّر أي حاجة.
+- مش محتاج حاجة تانية. `start.bat` بيعرض عليك تسطيب بايثون 3، وتنزيل cloudflared أو ngrok بس لما الإيجنت اللي اخترته في الصفحة يحتاج واحد منهم. ولو قلت لأ، بيقولك تعمل إيه بإيدك وبيكمل باللي متثبت.

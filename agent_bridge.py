@@ -29,6 +29,7 @@ import shutil
 import sys
 import time
 import subprocess
+import tempfile
 import threading
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -46,6 +47,10 @@ CF_LOG = os.path.join(BASE, 'tunnel.log')
 NGROK_LOG = os.path.join(BASE, 'ngrok.log')
 PANEL_FILE = os.path.join(BASE, 'index.html')
 KEY_FILE = os.path.join(BASE, 'panel.key')
+# start.bat keeps its window open after the page opens. When a pick needs a
+# program that is not installed, the bridge drops the pick and the missing
+# program here, and that window asks the user about the download then.
+NEED_FILE = os.path.join(tempfile.gettempdir(), 'agent-pc-channel-needs.txt')
 
 NGROK_API = 'http://127.0.0.1:4040/api/tunnels'
 CF_URL_RE = re.compile(r'https://[a-z0-9][a-z0-9-]*\.trycloudflare\.com')
@@ -277,6 +282,12 @@ SCAN_SKIP = {'windows', 'winsxs', '$recycle.bin', 'system volume information',
              'appdata', 'node_modules', '.git', 'programdata', 'recovery'}
 
 
+# start.bat looks for the two programs first and passes the exact path it
+# found here, so the page uses the same copy even when it sits somewhere
+# shutil.which would not reach.
+ENV_PATHS = {'ngrok': 'AGENT_PC_NGROK', 'cloudflare': 'AGENT_PC_CLOUDFLARED'}
+
+
 def tool_names(which):
     if which == 'ngrok':
         return ['ngrok.exe', 'ngrok'] if os.name == 'nt' else ['ngrok']
@@ -305,6 +316,10 @@ def _quick_find(which):
     """PATH, this folder, and the usual download spots. Cheap enough per request."""
     if FOUND.get(which) and os.path.isfile(FOUND[which]):
         return FOUND[which]
+    env_path = os.environ.get(ENV_PATHS.get(which, ''), '')
+    if env_path and os.path.isfile(env_path):
+        FOUND[which] = env_path
+        return env_path
     names = tool_names(which)
     for name in names:
         path = shutil.which(name)
@@ -498,6 +513,23 @@ def channel_state():
     }
 
 
+def note_need(agent, tool):
+    """Tell start.bat which program this pick needs and does not have."""
+    try:
+        with open(NEED_FILE, 'w', encoding='utf-8') as fh:
+            fh.write(agent + ',' + tool + '\n')
+    except Exception as exc:
+        log('NEED NOTE FAILED: ' + str(exc))
+
+
+def clear_need():
+    """The pick went through, so there is nothing left to ask about."""
+    try:
+        os.remove(NEED_FILE)
+    except OSError:
+        pass
+
+
 def open_channel(agent, fresh_token=False, tunnel=None):
     """Open the channel for one agent, on the first tunnel that works.
 
@@ -510,18 +542,20 @@ def open_channel(agent, fresh_token=False, tunnel=None):
         return False
     pf = preflight()
     available = {'cloudflare': pf['cloudflare']['ok'], 'ngrok': pf['ngrok']['ok']}
-    if not any(available.values()):
-        log('CHANNEL BLOCKED ' + agent + ': no tunnel program is available')
-        return False
     order = AGENTS[agent]['tunnels']
     wanted = tunnel if tunnel in order else order[0]
     candidates = [wanted] + [t for t in order if t != wanted]
+    if not any(available.values()):
+        note_need(agent, wanted)
+        log('CHANNEL BLOCKED ' + agent + ': no tunnel program is available')
+        return False
     which = None
     for name in candidates:
         if available.get(name):
             which = name
             break
     if not which:
+        note_need(agent, wanted)
         log('CHANNEL BLOCKED ' + agent + ': ' + wanted + ' is missing')
         return False
     note = ''
@@ -539,6 +573,7 @@ def open_channel(agent, fresh_token=False, tunnel=None):
         ACTIVE = agent
         ACTIVE_TUNNEL = which
         CHANNEL_NOTE = note
+        clear_need()
         log('CHANNEL OPEN ' + agent + ' (ngrok needs a token)')
         return True
     if not already:
@@ -546,6 +581,7 @@ def open_channel(agent, fresh_token=False, tunnel=None):
     ACTIVE = agent
     ACTIVE_TUNNEL = which
     CHANNEL_NOTE = note
+    clear_need()
     log('CHANNEL OPEN ' + agent + ' (' + which + ')' + (' [fallback]' if note else ''))
     return True
 

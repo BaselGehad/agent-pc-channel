@@ -2791,7 +2791,12 @@ async function refresh(){
 document.querySelectorAll('.agent').forEach(card=>{
   card.addEventListener('click', async ()=>{
     if(!key) return;
-    if(card.classList.contains('off')){ flash('المتطلب الناقص لازم يتحمّل الأول'); return; }
+    if(card.classList.contains('off')){
+      flash('المتطلب الناقص لازم يتحمّل الأول');
+      // tell the bridge anyway: the start.bat window asks about the download
+      try{ await api('/open?agent=' + encodeURIComponent(card.dataset.agent), 'POST'); }catch(e){}
+      return;
+    }
     const k = card.dataset.agent;
     if(S.active === k){ show('channel'); return; }
     try{
