@@ -21,6 +21,7 @@ Run:  python agent_bridge.py
 '''
 
 import datetime
+import glob
 import json
 import os
 import re
@@ -422,16 +423,25 @@ def preflight():
     }
 
 
-def ngrok_config_path():
+def ngrok_config_paths():
+    """Config locations in preference order, with the Store path after the usual one."""
     if os.name == 'nt':
         base = os.environ.get('LOCALAPPDATA') or os.path.expanduser('~')
-        return os.path.join(base, 'ngrok', 'ngrok.yml')
-    return os.path.join(os.path.expanduser('~'), '.config', 'ngrok', 'ngrok.yml')
+        paths = [os.path.join(base, 'ngrok', 'ngrok.yml')]
+        paths.extend(sorted(glob.glob(os.path.join(
+            base, 'Packages', 'ngrok.ngrok_*', 'LocalCache', 'Local', 'ngrok', 'ngrok.yml'))))
+        return paths
+    return [os.path.join(os.path.expanduser('~'), '.config', 'ngrok', 'ngrok.yml')]
+
+
+def ngrok_config_path():
+    paths = ngrok_config_paths()
+    return next((path for path in paths if 'authtoken' in _read(path)), paths[0])
 
 
 def ngrok_has_token():
     """True once ngrok has an authtoken on this machine. Asked only once."""
-    return 'authtoken' in _read(ngrok_config_path())
+    return any('authtoken' in _read(path) for path in ngrok_config_paths())
 
 
 def save_ngrok_token(token):
