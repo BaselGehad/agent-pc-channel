@@ -288,9 +288,11 @@ rem ==========================================================
 :find_tool
 rem  %1 is the tool name without .exe: ngrok or cloudflared.
 rem  Sets TOOLPATH to the first copy found, and leaves it empty when
-rem  there is none. This folder wins, then PATH, then the usual install
-rem  folders, then a copy that is already running, then one folder
-rem  deeper inside those.
+rem  there is none. Nothing here depends on a program being started:
+rem  the installed file itself is what counts. This folder wins, then
+rem  PATH, then the usual install folders, then folders used before
+rem  (next to this one, and on the other drives), then a copy that is
+rem  already running, then one folder deeper inside the usual folders.
 set "TOOLPATH="
 set "TOOLNAME=%~1.exe"
 set "PF86=%ProgramFiles(x86)%"
@@ -316,7 +318,22 @@ for %%d in (
   if not defined TOOLPATH if exist "%%~d\%TOOLNAME%" set "TOOLPATH=%%~d\%TOOLNAME%"
 )
 if defined TOOLPATH exit /b
-rem  a copy that is running right now: its own path is the one to use
+rem  folders next to this one: an older copy of the channel keeps its own
+rem  tools in its own folder, and those are just as good
+for /f "delims=" %%s in ('dir /b /ad "%~dp0.." 2^>nul') do (
+  if not defined TOOLPATH if exist "%~dp0..\%%s\%TOOLNAME%" set "TOOLPATH=%~dp0..\%%s\%TOOLNAME%"
+)
+if defined TOOLPATH exit /b
+rem  top-level folders on each fixed drive whose name looks like this project
+for %%r in (C D E F) do (
+  if exist "%%r:\" (
+    for /f "delims=" %%s in ('dir /b /ad "%%r:\" 2^>nul ^| findstr /i /c:"bridge" /c:"pc-channel"') do (
+      if not defined TOOLPATH if exist "%%r:\%%s\%TOOLNAME%" set "TOOLPATH=%%r:\%%s\%TOOLNAME%"
+    )
+  )
+)
+if defined TOOLPATH exit /b
+rem  a copy that is running right now, when there is one
 for /f "delims=" %%p in ('powershell -NoProfile -Command "(Get-Process -Name %~1 -ErrorAction SilentlyContinue | Select-Object -First 1).Path" 2^>nul') do (
   if not defined TOOLPATH if exist "%%p" set "TOOLPATH=%%p"
 )
